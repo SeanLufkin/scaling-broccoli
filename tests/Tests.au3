@@ -1,7 +1,7 @@
 #AutoIt3Wrapper_UseX64=y
 ; =============================================================================
 ; Tests.au3 - unit tests for the side-effect free parts of TilingWM:
-; layout calculation, gap handling and rule matching.
+; layout calculation, gap handling, rule matching and monitor helpers.
 ; Run it like the main script; the results are written to the console and
 ; shown in a message box. No windows are moved.
 ; =============================================================================
@@ -14,6 +14,7 @@ Opt("MustDeclareVars", 1)
 #include "..\lib\WindowModel.au3"
 #include "..\lib\Filter.au3"
 #include "..\lib\Layouts.au3"
+#include "..\lib\WorkArea.au3"
 #include "..\lib\Config.au3"
 #include "..\lib\Apply.au3"
 #include "..\lib\Border.au3"
@@ -34,6 +35,7 @@ _Test_Colors()
 _Test_Neighbors()
 _Test_NewLayouts()
 _Test_LayoutResize()
+_Test_Monitors()
 
 Global $sSummary = $g_iPassed & " passed, " & $g_iFailed & " failed"
 ConsoleWrite($sSummary & @CRLF)
@@ -367,3 +369,62 @@ Func _Test_LayoutResize()
     _Assert($aUngapped[0] = 5 And $aUngapped[2] + $aUngapped[0] = 500, "remove gaps: inner edge moves back by half the gap (got " & _
             $aUngapped[0] & " + " & $aUngapped[2] & ")")
 EndFunc   ;==>_Test_LayoutResize
+
+Func _Test_Monitors()
+    ; Two monitors side by side: 1920x1080 at 0,0 (taskbar 48 px) and
+    ; 2560x1440 at 1920,-200 (no taskbar).
+    Local $aMon[2][$MON_COLS] = [["\\.\DISPLAY1", 0, 0, 1920, 1032, 0, 0, 1920, 1080], _
+            ["\\.\DISPLAY2", 1920, -200, 2560, 1440, 1920, -200, 2560, 1440]]
+    _Assert(_WorkArea_FindMonitorAt($aMon, 2, 100, 100) = 0, "monitor at 100,100 -> 0")
+    _Assert(_WorkArea_FindMonitorAt($aMon, 2, 1919, 1079) = 0, "monitor at 1919,1079 -> 0 (last pixel)")
+    _Assert(_WorkArea_FindMonitorAt($aMon, 2, 1920, 0) = 1, "monitor at 1920,0 -> 1")
+    _Assert(_WorkArea_FindMonitorAt($aMon, 2, 2000, -150) = 1, "monitor at 2000,-150 -> 1 (negative y)")
+    _Assert(_WorkArea_FindMonitorAt($aMon, 2, 100, -150) = -1, "no monitor at 100,-150")
+
+    ; Neighbouring monitor found from the monitor rectangles.
+    Local $aMonRects[2][4] = [[0, 0, 1920, 1080], [1920, -200, 2560, 1440]]
+    _Assert(_Layout_FindNeighbor($aMonRects, 2, 0, "right") = 1, "monitor 0 right -> 1")
+    _Assert(_Layout_FindNeighbor($aMonRects, 2, 1, "left") = 0, "monitor 1 left -> 0")
+    _Assert(_Layout_FindNeighbor($aMonRects, 2, 0, "up") = -1, "no monitor above 0")
+
+    ; Tiles of both monitors in one array: master-stack on each monitor.
+    ;   monitor 0: [0] left half, [1] right half
+    ;   monitor 1: [2] left half, [3] right top, [4] right bottom
+    Local $aTiles[5][4] = [[0, 0, 960, 1032], [960, 0, 960, 1032], _
+            [1920, -200, 1280, 1440], [3200, -200, 1280, 720], [3200, 520, 1280, 720]]
+    Local $iRight = _Layout_FindNeighbor($aTiles, 5, 1, "right")
+    _Assert($iRight = 2, "tile neighbour across monitors: 1 right -> 2 (got " & $iRight & ")")
+    Local $iLeft = _Layout_FindNeighbor($aTiles, 5, 2, "left")
+    _Assert($iLeft = 1, "tile neighbour across monitors: 2 left -> 1 (got " & $iLeft & ")")
+
+    ; Entry tile of a group of tiles (the tiles of the neighbouring monitor).
+    Local $aGroup[3][4] = [[1920, -200, 1280, 1440], [3200, -200, 1280, 720], [3200, 520, 1280, 720]]
+    Local $aSource[4] = [960, 0, 960, 1032]
+    Local $iEntry = _Layout_FindEntryTile($aGroup, 3, $aSource, "right")
+    _Assert($iEntry = 0, "entry tile coming from the left -> left tile (got " & $iEntry & ")")
+    Local $aFromRight[4] = [4600, 600, 100, 100]
+    $iEntry = _Layout_FindEntryTile($aGroup, 3, $aFromRight, "left")
+    _Assert($iEntry = 2, "entry tile coming from the right, low -> right bottom (got " & $iEntry & ")")
+    Local $aFromRightHigh[4] = [4600, -100, 100, 100]
+    $iEntry = _Layout_FindEntryTile($aGroup, 3, $aFromRightHigh, "left")
+    _Assert($iEntry = 1, "entry tile coming from the right, high -> right top (got " & $iEntry & ")")
+    Local $aFromAbove[4] = [3500, -1000, 100, 100]
+    $iEntry = _Layout_FindEntryTile($aGroup, 3, $aFromAbove, "down")
+    _Assert($iEntry = 1, "entry tile coming from above -> top tile closest to the source (got " & $iEntry & ")")
+    _Assert(_Layout_FindEntryTile($aGroup, 0, $aSource, "right") = -1, "entry tile: no tiles -> -1")
+    _Assert(_Layout_FindEntryTile($aGroup, 3, $aSource, "sideways") = -1, "entry tile: unknown direction -> -1")
+
+    ; Inserting into the order (moving a window to another monitor).
+    Local $aSaved = $g_aOrder, $iSavedCount = $g_iOrderCount
+    $g_iOrderCount = 0
+    _Order_Append(Ptr(0x10))
+    _Order_Append(Ptr(0x20))
+    _Order_Insert(1, Ptr(0x30))
+    _Assert(_Order_Count() = 3 And _Order_IndexOf(Ptr(0x30)) = 1 And _Order_IndexOf(Ptr(0x20)) = 2, _
+            "order insert before index 1 (got count " & _Order_Count() & ", index " & _Order_IndexOf(Ptr(0x30)) & ")")
+    _Order_Insert(-1, Ptr(0x40))
+    _Assert(_Order_IndexOf(Ptr(0x40)) = 3, "order insert at -1 appends (got " & _Order_IndexOf(Ptr(0x40)) & ")")
+    _Assert(Not _Order_Insert(0, Ptr(0x10)) And _Order_Count() = 4, "order insert: no duplicates")
+    $g_aOrder = $aSaved
+    $g_iOrderCount = $iSavedCount
+EndFunc   ;==>_Test_Monitors

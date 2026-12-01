@@ -129,28 +129,23 @@ Func _Cmd_PrevLayout($hWnd)
 EndFunc   ;==>_Cmd_PrevLayout
 
 Func _Cmd_GrowMaster($hWnd)
-    #forceref $hWnd
-    _Core_AdjustRatio($CORE_RATIO_STEP)
+    _Core_AdjustRatio($hWnd, $CORE_RATIO_STEP)
 EndFunc   ;==>_Cmd_GrowMaster
 
 Func _Cmd_ShrinkMaster($hWnd)
-    #forceref $hWnd
-    _Core_AdjustRatio(-$CORE_RATIO_STEP)
+    _Core_AdjustRatio($hWnd, -$CORE_RATIO_STEP)
 EndFunc   ;==>_Cmd_ShrinkMaster
 
 Func _Cmd_IncMasters($hWnd)
-    #forceref $hWnd
-    _Core_AdjustMasters(1)
+    _Core_AdjustMasters($hWnd, 1)
 EndFunc   ;==>_Cmd_IncMasters
 
 Func _Cmd_DecMasters($hWnd)
-    #forceref $hWnd
-    _Core_AdjustMasters(-1)
+    _Core_AdjustMasters($hWnd, -1)
 EndFunc   ;==>_Cmd_DecMasters
 
 Func _Cmd_ResetLayout($hWnd)
-    #forceref $hWnd
-    _Core_ResetLayoutParams()
+    _Core_ResetLayoutParams($hWnd)
 EndFunc   ;==>_Cmd_ResetLayout
 
 Func _Cmd_Retile($hWnd)

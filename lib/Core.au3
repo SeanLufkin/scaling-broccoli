@@ -15,9 +15,13 @@ Global $g_bRunning = True        ; main loop runs while True
 Global $g_iLayoutIndex = 0       ; index into the layout registry
 
 ; Layout parameters (master ratio, master count, Fibonacci splits; see
-; Layouts.au3), one set per layout, so every layout keeps its own split while
-; TilingWM runs. Built from the configured defaults.
-Global $g_aLayoutParams[1]
+; Layouts.au3), one set per monitor and layout, so every monitor and every
+; layout keeps its own split while TilingWM runs. Sets are created from the
+; configured defaults the first time they are changed.
+;   $g_oParamIndex  key "<monitor id>|<layout index>" -> index into $g_aParamSets
+Global $g_oParamIndex = 0
+Global $g_aParamSets[1]
+Global $g_iParamSetCount = 0
 Global $g_iParamsDefaultRatioPct = -1 ; defaults the current sets were built from
 Global $g_iParamsDefaultMasters = -1
 Global Const $CORE_RATIO_STEP = 0.05  ; step of GrowMaster / ShrinkMaster
@@ -33,9 +37,11 @@ Global Const $CORE_RECHECK_DELAY_MS = 1000
 Global $g_bRecheckPending = False
 Global $g_hRecheckTimer = 0
 
-; --- Result of the last layout pass (used for drag & drop hit testing and,
-;     later, for a drop preview). [i][0] = hWnd, [i][1..4] = x, y, w, h
-Global $g_aLastTiles[1][5]
+; --- Result of the last layout pass, all monitors (used for drag & drop hit
+;     testing and the directional hotkeys). [i][0] = hWnd, [i][1..4] = x, y, w, h,
+;     [i][5] = monitor index. The tiles of one monitor are stored together, in
+;     the order the layout got them.
+Global $g_aLastTiles[1][6]
 Global $g_iLastTileCount = 0
 
 ; --- Coloured border of the active window (Windows 11 DWM border colour) -------
@@ -76,57 +82,78 @@ EndFunc   ;==>_Core_PrevLayout
 ; =============================================================================
 
 ; -----------------------------------------------------------------------------
-; Builds one parameter set per layout from the configured defaults. Without
-; $bForce, existing sets (with the user's adjustments) are kept unless the
-; defaults changed (e.g. in the settings window).
+; Resets all parameter sets to the configured defaults. Without $bForce,
+; existing sets (with the user's adjustments) are kept unless the defaults
+; changed (e.g. in the settings window).
 ; -----------------------------------------------------------------------------
 Func _Core_InitLayoutParams($bForce = False)
-    Local $iCount = _Layout_Max(1, _Layout_Count())
-    If Not $bForce And $g_iParamsDefaultRatioPct = $g_iMasterRatioPct And $g_iParamsDefaultMasters = $g_iMasterCount _
-            And UBound($g_aLayoutParams) = $iCount Then Return
-    ReDim $g_aLayoutParams[$iCount]
-    For $i = 0 To $iCount - 1
-        $g_aLayoutParams[$i] = _Layout_DefaultParams($g_iMasterRatioPct / 100, $g_iMasterCount)
-    Next
+    If Not IsObj($g_oParamIndex) Then
+        $g_oParamIndex = ObjCreate("Scripting.Dictionary")
+        $g_oParamIndex.CompareMode = 1
+        $bForce = True
+    EndIf
+    If Not $bForce And $g_iParamsDefaultRatioPct = $g_iMasterRatioPct And $g_iParamsDefaultMasters = $g_iMasterCount Then Return
+    $g_oParamIndex.RemoveAll()
+    $g_iParamSetCount = 0
     $g_iParamsDefaultRatioPct = $g_iMasterRatioPct
     $g_iParamsDefaultMasters = $g_iMasterCount
 EndFunc   ;==>_Core_InitLayoutParams
 
-Func _Core_CurrentParams()
-    Return $g_aLayoutParams[$g_iLayoutIndex]
-EndFunc   ;==>_Core_CurrentParams
+; Parameters of the current layout on a monitor (monitor id).
+Func _Core_GetParams($sMonitor)
+    Local $sKey = $sMonitor & "|" & $g_iLayoutIndex
+    If $g_oParamIndex.Exists($sKey) Then Return $g_aParamSets[$g_oParamIndex.Item($sKey)]
+    Return _Layout_DefaultParams($g_iMasterRatioPct / 100, $g_iMasterCount)
+EndFunc   ;==>_Core_GetParams
 
-Func _Core_SetCurrentParams($aParams)
-    $g_aLayoutParams[$g_iLayoutIndex] = $aParams
-EndFunc   ;==>_Core_SetCurrentParams
+Func _Core_SetParams($sMonitor, $aParams)
+    Local $sKey = $sMonitor & "|" & $g_iLayoutIndex
+    If Not $g_oParamIndex.Exists($sKey) Then
+        If $g_iParamSetCount >= UBound($g_aParamSets) Then ReDim $g_aParamSets[UBound($g_aParamSets) * 2]
+        $g_oParamIndex.Item($sKey) = $g_iParamSetCount
+        $g_iParamSetCount += 1
+    EndIf
+    $g_aParamSets[$g_oParamIndex.Item($sKey)] = $aParams
+EndFunc   ;==>_Core_SetParams
 
 ; Text for the log, e.g. "main area 55 %, 1 main window(s)".
 Func _Core_DescribeParams($aParams)
     Return "main area " & Round($aParams[$LAYOUT_P_RATIO] * 100) & " %, " & $aParams[$LAYOUT_P_MASTERS] & " main window(s)"
 EndFunc   ;==>_Core_DescribeParams
 
-; GrowMaster / ShrinkMaster: changes the share of the main area.
-Func _Core_AdjustRatio($fDelta)
-    Local $aParams = _Core_CurrentParams()
+; Text for the log, e.g. "Layout 'fibonacci' on \\.\DISPLAY1".
+Func _Core_DescribeLayoutOn($sMonitor)
+    Return "Layout '" & _Layout_GetName($g_iLayoutIndex) & "' on " & $sMonitor
+EndFunc   ;==>_Core_DescribeLayoutOn
+
+; GrowMaster / ShrinkMaster: changes the share of the main area on the
+; monitor of the active window $hWnd.
+Func _Core_AdjustRatio($hWnd, $fDelta)
+    Local $sMonitor = _Core_CommandMonitor($hWnd)
+    Local $aParams = _Core_GetParams($sMonitor)
     $aParams[$LAYOUT_P_RATIO] = _Layout_ClampRatio(Round($aParams[$LAYOUT_P_RATIO] + $fDelta, 3))
-    _Core_SetCurrentParams($aParams)
-    _LogInfo("Layout '" & _Layout_GetName($g_iLayoutIndex) & "': " & _Core_DescribeParams($aParams))
+    _Core_SetParams($sMonitor, $aParams)
+    _LogInfo(_Core_DescribeLayoutOn($sMonitor) & ": " & _Core_DescribeParams($aParams))
     _Core_Relayout()
 EndFunc   ;==>_Core_AdjustRatio
 
-; IncMasters / DecMasters: changes the number of windows in the main area.
-Func _Core_AdjustMasters($iDelta)
-    Local $aParams = _Core_CurrentParams()
+; IncMasters / DecMasters: changes the number of windows in the main area on
+; the monitor of the active window $hWnd.
+Func _Core_AdjustMasters($hWnd, $iDelta)
+    Local $sMonitor = _Core_CommandMonitor($hWnd)
+    Local $aParams = _Core_GetParams($sMonitor)
     $aParams[$LAYOUT_P_MASTERS] = _Layout_ClampMasters($aParams[$LAYOUT_P_MASTERS] + $iDelta)
-    _Core_SetCurrentParams($aParams)
-    _LogInfo("Layout '" & _Layout_GetName($g_iLayoutIndex) & "': " & _Core_DescribeParams($aParams))
+    _Core_SetParams($sMonitor, $aParams)
+    _LogInfo(_Core_DescribeLayoutOn($sMonitor) & ": " & _Core_DescribeParams($aParams))
     _Core_Relayout()
 EndFunc   ;==>_Core_AdjustMasters
 
-; ResetLayout: the current layout gets the default split again.
-Func _Core_ResetLayoutParams()
-    _Core_SetCurrentParams(_Layout_DefaultParams($g_iMasterRatioPct / 100, $g_iMasterCount))
-    _LogInfo("Layout '" & _Layout_GetName($g_iLayoutIndex) & "' reset: " & _Core_DescribeParams(_Core_CurrentParams()))
+; ResetLayout: the current layout gets the default split again on the monitor
+; of the active window $hWnd.
+Func _Core_ResetLayoutParams($hWnd)
+    Local $sMonitor = _Core_CommandMonitor($hWnd)
+    _Core_SetParams($sMonitor, _Layout_DefaultParams($g_iMasterRatioPct / 100, $g_iMasterCount))
+    _LogInfo(_Core_DescribeLayoutOn($sMonitor) & " reset: " & _Core_DescribeParams(_Core_GetParams($sMonitor)))
     _Core_Relayout()
 EndFunc   ;==>_Core_ResetLayoutParams
 
@@ -145,15 +172,25 @@ Func _Core_ApplyMouseResize($hWnd)
     Local $aNew = _W32_GetExtendedFrameBounds($hWnd)
     If @error Then $aNew = _W32_GetWindowRect($hWnd)
     If Not IsArray($aNew) Then Return
+    ; The layout only sees the tiles of the window's monitor.
+    Local $iMonitor = $g_aLastTiles[$iTile][5], $sMonitor = _WorkArea_GetId($iMonitor)
+    If $sMonitor = "" Then Return
+    Local $iIndex = 0, $iCount = 0
+    For $i = 0 To $g_iLastTileCount - 1
+        If $g_aLastTiles[$i][5] <> $iMonitor Then ContinueLoop
+        If $i < $iTile Then $iIndex += 1
+        $iCount += 1
+    Next
     Local $aOld[4] = [$g_aLastTiles[$iTile][1], $g_aLastTiles[$iTile][2], $g_aLastTiles[$iTile][3], $g_aLastTiles[$iTile][4]]
-    Local $aParams = _Layout_ResizeParams($g_iLayoutIndex, _WorkArea_Get(0), $g_iLastTileCount, $g_iGap, $g_iOuterGap, _
-            _Core_CurrentParams(), $iTile, $aOld, $aNew)
-    If @error Then
-        _LogDebug("Resize could not be applied to the layout (error " & @error & ").")
+    Local $aParams = _Layout_ResizeParams($g_iLayoutIndex, _WorkArea_Get($iMonitor), $iCount, $g_iGap, $g_iOuterGap, _
+            _Core_GetParams($sMonitor), $iIndex, $aOld, $aNew)
+    Local $iError = @error
+    If $iError Then
+        _LogDebug("Resize could not be applied to the layout (error " & $iError & ").")
         Return
     EndIf
-    _Core_SetCurrentParams($aParams)
-    _LogInfo("Layout '" & _Layout_GetName($g_iLayoutIndex) & "' adjusted by mouse: " & _Core_DescribeParams($aParams))
+    _Core_SetParams($sMonitor, $aParams)
+    _LogInfo(_Core_DescribeLayoutOn($sMonitor) & " adjusted by mouse: " & _Core_DescribeParams($aParams))
 EndFunc   ;==>_Core_ApplyMouseResize
 
 ; True for an empty window handle (0). Must not use HWnd(), which returns 0
@@ -285,8 +322,19 @@ Func _Core_HandleEvent($iType, $hWnd)
             _Core_RequestLayout()
 
         Case $EVT_WORKAREA_CHANGED
-            _LogInfo("Work area changed, re-tiling.")
+            ; Monitor connected, disconnected or rearranged, resolution,
+            ; scaling or taskbar changed. Windows of a monitor that is gone
+            ; are given another monitor in the layout pass.
+            If _WorkArea_Refresh() Then
+                _LogInfo("Monitors or work areas changed, re-tiling.")
+            Else
+                _LogDebug("Display settings changed, re-tiling.")
+            EndIf
             _Core_RequestLayout()
+            ; Windows moves windows off a removed monitor on its own, and
+            ; applications adapt to a new scaling with a delay: look again.
+            $g_bRecheckPending = True
+            $g_hRecheckTimer = TimerInit()
 
         Case $EVT_WINDOW_ACTIVATED, $EVT_WINDOW_REDRAW
             ; Known windows: nothing to do. Unknown windows may have become
@@ -344,6 +392,8 @@ EndFunc   ;==>_Core_TryManage
 ; follows is noticed as a change and triggers a layout pass.
 ; -----------------------------------------------------------------------------
 Func _Core_PrepareForTiling($hWnd)
+    ; The window is tiled on the monitor it is on right now.
+    _Model_Set($hWnd, "Monitor", _Core_CurrentMonitorId($hWnd))
     Local $bZoomed = _W32_IsZoomed($hWnd)
     _Model_Set($hWnd, "Maximized", $bZoomed)
     If $bZoomed And Not _Apply_IsProtected($hWnd) Then
@@ -362,6 +412,7 @@ Func _Core_OnLocationChanged($hWnd)
     ; Minimizing is handled by the minimize events; IsZoomed is False while a
     ; maximized window is minimized, which must not count as "restored".
     If _W32_IsIconic($hWnd) Then Return
+    _Core_FollowMonitorChange($hWnd)
     Local $bZoomed = _W32_IsZoomed($hWnd)
     If $bZoomed = _Model_Get($hWnd, "Maximized", False) Then Return
     _Model_Set($hWnd, "Maximized", $bZoomed)
@@ -372,6 +423,26 @@ Func _Core_OnLocationChanged($hWnd)
     EndIf
     _Core_RequestLayout()
 EndFunc   ;==>_Core_OnLocationChanged
+
+; -----------------------------------------------------------------------------
+; A tiled window that the user moved to another monitor without dragging it
+; (e.g. Win+Shift+Left/Right) is tiled on that monitor from now on. The
+; top-left corner of the visible frame decides, not the largest part: a
+; window whose minimum size is larger than its tile may reach into the next
+; monitor, but its corner stays in the tile TilingWM gave it.
+; -----------------------------------------------------------------------------
+Func _Core_FollowMonitorChange($hWnd)
+    If _Core_IsBeingDragged($hWnd) Then Return
+    Local $aFrame = _W32_GetExtendedFrameBounds($hWnd)
+    If @error Then $aFrame = _W32_GetWindowRect($hWnd)
+    If Not IsArray($aFrame) Then Return
+    Local $iMonitor = _WorkArea_IndexOfPoint($aFrame[0] + 1, $aFrame[1] + 1)
+    If $iMonitor < 0 Then Return
+    Local $sMonitor = _WorkArea_GetId($iMonitor)
+    If $sMonitor = _Model_Get($hWnd, "Monitor") Then Return
+    _Core_MoveToMonitor($hWnd, $iMonitor)
+    _Core_RequestLayout()
+EndFunc   ;==>_Core_FollowMonitorChange
 
 ; Synchronises the "Maximized" flags with reality (after lost events).
 Func _Core_SyncMaximizedFlags()
@@ -393,6 +464,7 @@ EndFunc   ;==>_Core_GetsTile
 ; WinList returns windows in Z-order, so the active window gets the first tile.
 ; -----------------------------------------------------------------------------
 Func _Core_FullRescan()
+    _WorkArea_Refresh()
     _Model_PruneDead()
     _Core_ResetStaleDrag()
     _Core_SyncMaximizedFlags()
@@ -437,7 +509,8 @@ EndFunc   ;==>_Core_RetryUnmovable
 ; =============================================================================
 
 ; -----------------------------------------------------------------------------
-; Computes the layout for all present tiled windows (in order) and applies it.
+; Computes the layout for all present tiled windows and applies it: one layout
+; pass per monitor, each with the windows assigned to that monitor (in order).
 ; Windows being dragged keep their slot but are not moved.
 ; -----------------------------------------------------------------------------
 Func _Core_Relayout()
@@ -445,57 +518,158 @@ Func _Core_Relayout()
     Local $iPruned = _Model_PruneDead()
     If $iPruned > 0 Then _LogDebug("Relayout: removed " & $iPruned & " closed window(s) from the model.")
     If IsHWnd($g_hDragWnd) And Not _W32_IsWindow($g_hDragWnd) Then $g_hDragWnd = 0
+    _Core_AssignMissingMonitors()
 
-    ; 1. Collect tiled windows that get a tile, in order (minimized, hidden,
-    ;    cloaked or user-maximized ones keep their place but get no rectangle).
     Local $iOrderCount = _Order_Count()
-    Local $aWindows[$iOrderCount + 1], $iCount = 0, $hWnd
-    For $i = 0 To $iOrderCount - 1
-        $hWnd = _Order_Get($i)
-        If _Core_GetsTile($hWnd) Then
-            $aWindows[$iCount] = $hWnd
-            $iCount += 1
-        EndIf
-    Next
+    ReDim $g_aLastTiles[_Layout_Max(1, $iOrderCount)][6]
     $g_iLastTileCount = 0
-    If $iCount = 0 Then
-        _LogDebug("Relayout: no tiled windows.")
-        Return
-    EndIf
-
-    ; 2. Pure layout calculation.
-    Local $aArea = _WorkArea_Get(0)
-    Local $aRects = _Layout_Compute($g_iLayoutIndex, $aArea, $iCount, $g_iGap, $g_iOuterGap, _Core_CurrentParams())
-    If @error Then
-        _LogError("Layout '" & _Layout_GetName($g_iLayoutIndex) & "' failed (error " & @error & ").")
-        If $g_iLayoutIndex = 0 Then Return
-        _Core_SetLayoutIndex(0)
-        $aRects = _Layout_Compute($g_iLayoutIndex, $aArea, $iCount, $g_iGap, $g_iOuterGap, _Core_CurrentParams())
-        If @error Then Return
-    EndIf
-
-    ; 3. Remember the result and apply it.
-    ReDim $g_aLastTiles[$iCount][5]
-    Local $aRect[4], $bRetry = False
-    For $i = 0 To $iCount - 1
-        $g_aLastTiles[$i][0] = $aWindows[$i]
-        For $j = 0 To 3
-            $g_aLastTiles[$i][$j + 1] = $aRects[$i][$j]
-            $aRect[$j] = $aRects[$i][$j]
+    Local $aWindows[$iOrderCount + 1], $iCount, $hWnd, $sMonitor, $aRects, $aRect[4], $bRetry = False
+    For $iMonitor = 0 To _WorkArea_Count() - 1
+        ; 1. Tiled windows of this monitor that get a tile, in order (minimized,
+        ;    hidden, cloaked or user-maximized ones keep their place but get no
+        ;    rectangle).
+        $sMonitor = _WorkArea_GetId($iMonitor)
+        $iCount = 0
+        For $i = 0 To $iOrderCount - 1
+            $hWnd = _Order_Get($i)
+            If _Model_Get($hWnd, "Monitor") = $sMonitor And _Core_GetsTile($hWnd) Then
+                $aWindows[$iCount] = $hWnd
+                $iCount += 1
+            EndIf
         Next
-        If _Core_IsBeingDragged($aWindows[$i]) Then ContinueLoop
-        If Not _Apply_MoveWindow($aWindows[$i], $aRect) Then
-            _Core_MarkUnmovable($aWindows[$i])
-            $bRetry = True
-        EndIf
+        If $iCount = 0 Then ContinueLoop
+
+        ; 2. Pure layout calculation.
+        $aRects = _Core_ComputeLayout($sMonitor, _WorkArea_Get($iMonitor), $iCount)
+        If @error Then ContinueLoop
+
+        ; 3. Remember the result and apply it.
+        For $i = 0 To $iCount - 1
+            $hWnd = $aWindows[$i]
+            $g_aLastTiles[$g_iLastTileCount][0] = $hWnd
+            For $j = 0 To 3
+                $g_aLastTiles[$g_iLastTileCount][$j + 1] = $aRects[$i][$j]
+                $aRect[$j] = $aRects[$i][$j]
+            Next
+            $g_aLastTiles[$g_iLastTileCount][5] = $iMonitor
+            $g_iLastTileCount += 1
+            If _Core_IsBeingDragged($hWnd) Then ContinueLoop
+            If _Model_Get($hWnd, "PlacedOn") <> $sMonitor Then
+                ; Many applications resize themselves after moving to a monitor
+                ; with another scaling; look once more after a second.
+                If _Model_Get($hWnd, "PlacedOn") <> "" Then
+                    $g_bRecheckPending = True
+                    $g_hRecheckTimer = TimerInit()
+                EndIf
+                _Model_Set($hWnd, "PlacedOn", $sMonitor)
+            EndIf
+            If Not _Apply_MoveWindow($hWnd, $aRect) Then
+                _Core_MarkUnmovable($hWnd)
+                $bRetry = True
+            EndIf
+        Next
+        _LogDebug("Relayout: " & $iCount & " window(s) on monitor " & $iMonitor & " (" & $sMonitor & ") with layout '" & _
+                _Layout_GetName($g_iLayoutIndex) & "'.")
     Next
-    $g_iLastTileCount = $iCount
-    _LogDebug("Relayout: " & $iCount & " window(s) with layout '" & _Layout_GetName($g_iLayoutIndex) & "'.")
+    If $g_iLastTileCount = 0 Then _LogDebug("Relayout: no tiled windows.")
 
     ; A window dropped out of the tiling -> the others can use its space.
     If $bRetry Then _Core_RequestLayout()
     $g_bBorderOverlayDirty = True
 EndFunc   ;==>_Core_Relayout
+
+; -----------------------------------------------------------------------------
+; Computes the rectangles for $iCount windows on one monitor. If the layout
+; fails, TilingWM switches to the first layout (logged). Sets @error if no
+; rectangles could be computed.
+; -----------------------------------------------------------------------------
+Func _Core_ComputeLayout($sMonitor, $aArea, $iCount)
+    Local $aRects = _Layout_Compute($g_iLayoutIndex, $aArea, $iCount, $g_iGap, $g_iOuterGap, _Core_GetParams($sMonitor))
+    Local $iError = @error
+    If Not $iError Then Return $aRects
+    _LogError("Layout '" & _Layout_GetName($g_iLayoutIndex) & "' failed (error " & $iError & ").")
+    If $g_iLayoutIndex = 0 Then Return SetError(1, 0, 0)
+    _Core_SetLayoutIndex(0)
+    $aRects = _Layout_Compute($g_iLayoutIndex, $aArea, $iCount, $g_iGap, $g_iOuterGap, _Core_GetParams($sMonitor))
+    If @error Then Return SetError(1, 0, 0)
+    Return $aRects
+EndFunc   ;==>_Core_ComputeLayout
+
+; =============================================================================
+; Monitors (issue #6)
+; =============================================================================
+
+; Id of the monitor a window is on right now (the first monitor if unknown).
+Func _Core_CurrentMonitorId($hWnd)
+    Local $iMonitor = _WorkArea_IndexOfWindow($hWnd)
+    If $iMonitor < 0 Then $iMonitor = 0
+    Return _WorkArea_GetId($iMonitor)
+EndFunc   ;==>_Core_CurrentMonitorId
+
+; -----------------------------------------------------------------------------
+; Monitor a command (GrowMaster, ResetLayout, ...) acts on: the monitor of
+; the active window $hWnd, or the one under the mouse if there is no window.
+; -----------------------------------------------------------------------------
+Func _Core_CommandMonitor($hWnd)
+    If _Model_IsTiled($hWnd) And _WorkArea_IndexOfId(_Model_Get($hWnd, "Monitor")) >= 0 Then Return _Model_Get($hWnd, "Monitor")
+    If Not _Core_IsNullHandle($hWnd) And _W32_IsWindow($hWnd) Then Return _Core_CurrentMonitorId($hWnd)
+    Local $aCursor = _W32_GetCursorPos(), $iMonitor = -1
+    If IsArray($aCursor) Then $iMonitor = _WorkArea_IndexOfPoint($aCursor[0], $aCursor[1])
+    If $iMonitor < 0 Then $iMonitor = 0
+    Return _WorkArea_GetId($iMonitor)
+EndFunc   ;==>_Core_CommandMonitor
+
+; -----------------------------------------------------------------------------
+; Gives every tiled window whose monitor is not connected (any more) the
+; monitor it is on now. Windows does the same with the windows themselves
+; when a monitor is disconnected.
+; -----------------------------------------------------------------------------
+Func _Core_AssignMissingMonitors()
+    Local $hWnd, $sOld, $sNew
+    For $i = 0 To _Order_Count() - 1
+        $hWnd = _Order_Get($i)
+        $sOld = _Model_Get($hWnd, "Monitor")
+        If _WorkArea_IndexOfId($sOld) >= 0 Then ContinueLoop
+        $sNew = _Core_CurrentMonitorId($hWnd)
+        If $sOld <> "" Then _LogInfo("Monitor " & $sOld & " is not connected, tiling on " & $sNew & ": " & _Core_Describe($hWnd))
+        _Model_Set($hWnd, "Monitor", $sNew)
+    Next
+EndFunc   ;==>_Core_AssignMissingMonitors
+
+; -----------------------------------------------------------------------------
+; Assigns a tiled window to another monitor. It is put into the order just
+; before $hBefore (so it takes over that window's tile), or at the end if
+; $hBefore is 0 or not tiled.
+; -----------------------------------------------------------------------------
+Func _Core_MoveToMonitor($hWnd, $iMonitor, $hBefore = 0)
+    Local $sMonitor = _WorkArea_GetId($iMonitor)
+    If $sMonitor = "" Or Not _Model_IsTiled($hWnd) Then Return False
+    _Model_Set($hWnd, "Monitor", $sMonitor)
+    _Order_Remove($hWnd)
+    Local $iIndex = -1
+    If Not _Core_IsNullHandle($hBefore) Then $iIndex = _Order_IndexOf($hBefore)
+    _Order_Insert($iIndex, $hWnd)
+    _LogInfo("Moved to monitor " & $iMonitor & " (" & $sMonitor & "): " & _Core_Describe($hWnd))
+    Return True
+EndFunc   ;==>_Core_MoveToMonitor
+
+; Swaps two tiled windows: their places in the order and, if they are on
+; different monitors, their monitors.
+Func _Core_SwapWindows($hA, $hB)
+    If Not _Order_Swap(_Order_IndexOf($hA), _Order_IndexOf($hB)) Then Return False
+    Local $sA = _Model_Get($hA, "Monitor"), $sB = _Model_Get($hB, "Monitor")
+    If $sA <> $sB Then
+        _Model_Set($hA, "Monitor", $sB)
+        _Model_Set($hB, "Monitor", $sA)
+    EndIf
+    Return True
+EndFunc   ;==>_Core_SwapWindows
+
+; True if $hTarget (from the last layout pass) can swap places with $hWnd:
+; another window that is still tiled and still holds its tile.
+Func _Core_IsSwapTarget($hWnd, $hTarget)
+    Return _Model_Key($hTarget) <> _Model_Key($hWnd) And _Model_IsTiled($hTarget) And _Core_GetsTile($hTarget)
+EndFunc   ;==>_Core_IsSwapTarget
 
 ; Returns the index into $g_aLastTiles containing the point, or -1.
 Func _Core_HitTestTile($iX, $iY)
@@ -569,8 +743,10 @@ EndFunc   ;==>_Core_OnDragStart
 
 ; -----------------------------------------------------------------------------
 ; On release: if the MOUSE (not the window) is over another tile, swap the two
-; windows in the order. Afterwards the layout is applied normally, so snapping
-; back after an invalid drop or a resize is not a special case.
+; windows in the order (and their monitors). Released on another monitor but
+; not over a tile, the window joins that monitor. Afterwards the layout is
+; applied normally, so snapping back after an invalid drop or a resize is not
+; a special case.
 ; -----------------------------------------------------------------------------
 Func _Core_OnDragEnd($hWnd)
     If _Core_IsDragWindow($hWnd) Then $g_hDragWnd = 0
@@ -579,28 +755,38 @@ Func _Core_OnDragEnd($hWnd)
     _Model_Set($hWnd, "Dragging", False)
 
     If $bWasDragging Then
-        ; A changed size means the user resized the window: adjustable layouts
-        ; take the new size over (issue #4), the others snap back.
-        Local $aRect = _W32_GetWindowRect($hWnd)
-        Local $bResized = IsArray($aRect) And _
-                (Abs($aRect[2] - _Model_Get($hWnd, "DragStartW", 0)) > 2 Or Abs($aRect[3] - _Model_Get($hWnd, "DragStartH", 0)) > 2)
-        If $bResized Then
-            _Core_ApplyMouseResize($hWnd)
+        Local $aCursor = _W32_GetCursorPos(), $iDropMonitor = -1, $iTile = -1
+        If IsArray($aCursor) Then
+            $iDropMonitor = _WorkArea_IndexOfPoint($aCursor[0], $aCursor[1])
+            $iTile = _Core_HitTestTile($aCursor[0], $aCursor[1])
+        EndIf
+        ; The tiles are from the last layout pass; the target may have been
+        ; minimized or floated since. Only swap with a window that still
+        ; holds its tile.
+        Local $hTarget = 0
+        If $iTile >= 0 And _Core_IsSwapTarget($hWnd, $g_aLastTiles[$iTile][0]) Then $hTarget = $g_aLastTiles[$iTile][0]
+
+        Local $sDropMonitor = _WorkArea_GetId($iDropMonitor)
+        If $sDropMonitor <> "" And $sDropMonitor <> _Model_Get($hWnd, "Monitor") Then
+            ; Dropped on another monitor: swap with the window under the mouse,
+            ; or join that monitor (at the end of its order). A size change is
+            ; no resize here: moving to a monitor with another scaling resizes
+            ; many windows.
+            If Not _Core_IsNullHandle($hTarget) Then
+                If _Core_SwapWindows($hWnd, $hTarget) Then _LogInfo("Swapped " & _Core_Describe($hWnd) & " with " & _Core_Describe($hTarget))
+            Else
+                _Core_MoveToMonitor($hWnd, $iDropMonitor)
+            EndIf
         Else
-            Local $aCursor = _W32_GetCursorPos()
-            If IsArray($aCursor) Then
-                Local $iTile = _Core_HitTestTile($aCursor[0], $aCursor[1])
-                If $iTile >= 0 Then
-                    Local $hTarget = $g_aLastTiles[$iTile][0]
-                    ; The tiles are from the last layout pass; the target may have
-                    ; been minimized or floated since. Only swap with a window
-                    ; that still holds its tile.
-                    If _Model_Key($hTarget) <> _Model_Key($hWnd) And _Model_IsTiled($hTarget) And _Core_GetsTile($hTarget) Then
-                        Local $iFrom = _Order_IndexOf($hWnd)
-                        Local $iTo = _Order_IndexOf($hTarget)
-                        If _Order_Swap($iFrom, $iTo) Then _LogInfo("Swapped " & _Core_Describe($hWnd) & " with " & _Core_Describe($hTarget))
-                    EndIf
-                EndIf
+            ; A changed size means the user resized the window: adjustable
+            ; layouts take the new size over (issue #4), the others snap back.
+            Local $aRect = _W32_GetWindowRect($hWnd)
+            Local $bResized = IsArray($aRect) And _
+                    (Abs($aRect[2] - _Model_Get($hWnd, "DragStartW", 0)) > 2 Or Abs($aRect[3] - _Model_Get($hWnd, "DragStartH", 0)) > 2)
+            If $bResized Then
+                _Core_ApplyMouseResize($hWnd)
+            ElseIf Not _Core_IsNullHandle($hTarget) Then
+                If _Core_SwapWindows($hWnd, $hTarget) Then _LogInfo("Swapped " & _Core_Describe($hWnd) & " with " & _Core_Describe($hTarget))
             EndIf
         EndIf
     EndIf
@@ -616,7 +802,9 @@ EndFunc   ;==>_Core_OnDragEnd
 ; "right", "up", "down"). Like the focus hotkeys, the neighbour is found
 ; geometrically, so "right" is the window that is really to the right on the
 ; screen, in every layout. The two windows swap their places in the order;
-; the focus stays on the moved window.
+; the focus stays on the moved window. At the edge of a monitor the window
+; moves on to the neighbouring monitor and takes over the tile next to the
+; edge it comes from (or, on an empty monitor, the whole monitor).
 ; -----------------------------------------------------------------------------
 Func _Core_MoveDirection($hWnd, $sDirection)
     Local $iSource = _Core_FindTileIndex($hWnd)
@@ -624,18 +812,61 @@ Func _Core_MoveDirection($hWnd, $sDirection)
         _LogDebug("Move " & $sDirection & ": active window has no tile.")
         Return
     EndIf
-    Local $iTarget = _Layout_FindNeighbor(_Core_LastTileRects(), $g_iLastTileCount, $iSource, $sDirection)
-    If $iTarget < 0 Then
-        _LogDebug("Move " & $sDirection & ": no window in that direction.")
+    Local $iMonitor = -1
+    Local $iTarget = _Core_FindDirectionalTarget($iSource, $sDirection, $iMonitor)
+    If $iMonitor < 0 Then
+        _LogDebug("Move " & $sDirection & ": no window or monitor in that direction.")
         Return
     EndIf
-    Local $hTarget = $g_aLastTiles[$iTarget][0]
-    If Not _Model_IsTiled($hTarget) Or Not _Core_GetsTile($hTarget) Then Return
-    If _Order_Swap(_Order_IndexOf($hWnd), _Order_IndexOf($hTarget)) Then
+    Local $hTarget = 0
+    If $iTarget >= 0 And _Core_IsSwapTarget($hWnd, $g_aLastTiles[$iTarget][0]) Then $hTarget = $g_aLastTiles[$iTarget][0]
+
+    If $iMonitor <> $g_aLastTiles[$iSource][5] Then
+        If _Core_MoveToMonitor($hWnd, $iMonitor, $hTarget) Then _Core_Relayout()
+        Return
+    EndIf
+    If _Core_IsNullHandle($hTarget) Then Return
+    If _Core_SwapWindows($hWnd, $hTarget) Then
         _LogInfo("Moved " & $sDirection & ": swapped " & _Core_Describe($hWnd) & " with " & _Core_Describe($hTarget))
         _Core_Relayout()
     EndIf
 EndFunc   ;==>_Core_MoveDirection
+
+; -----------------------------------------------------------------------------
+; Target of a directional hotkey from tile $iSource: the neighbouring tile
+; (also on another monitor, all tiles share one coordinate system), or - when
+; there is none, e.g. because the monitors are not aligned - the tile of the
+; neighbouring monitor that lies next to the edge one comes from.
+;   Returns   the tile index, or -1 (nothing found or the monitor is empty)
+;   $iMonitor the monitor index of the target, or -1 if there is no monitor
+;             in that direction
+; -----------------------------------------------------------------------------
+Func _Core_FindDirectionalTarget($iSource, $sDirection, ByRef $iMonitor)
+    $iMonitor = -1
+    Local $iTarget = _Layout_FindNeighbor(_Core_LastTileRects(), $g_iLastTileCount, $iSource, $sDirection)
+    If $iTarget >= 0 Then
+        $iMonitor = $g_aLastTiles[$iTarget][5]
+        Return $iTarget
+    EndIf
+    $iMonitor = _Layout_FindNeighbor(_WorkArea_MonitorRects(), _WorkArea_Count(), $g_aLastTiles[$iSource][5], $sDirection)
+    If $iMonitor < 0 Then Return -1
+
+    ; Tiles of the neighbouring monitor.
+    Local $aRects[$g_iLastTileCount][4], $aIndex[$g_iLastTileCount], $iCount = 0
+    For $i = 0 To $g_iLastTileCount - 1
+        If $g_aLastTiles[$i][5] <> $iMonitor Then ContinueLoop
+        For $j = 0 To 3
+            $aRects[$iCount][$j] = $g_aLastTiles[$i][$j + 1]
+        Next
+        $aIndex[$iCount] = $i
+        $iCount += 1
+    Next
+    If $iCount = 0 Then Return -1
+    Local $aSource[4] = [$g_aLastTiles[$iSource][1], $g_aLastTiles[$iSource][2], $g_aLastTiles[$iSource][3], $g_aLastTiles[$iSource][4]]
+    Local $iEntry = _Layout_FindEntryTile($aRects, $iCount, $aSource, $sDirection)
+    If $iEntry < 0 Then Return -1
+    Return $aIndex[$iEntry]
+EndFunc   ;==>_Core_FindDirectionalTarget
 
 ; Rectangles [n][4] of the last layout pass (for _Layout_FindNeighbor).
 Func _Core_LastTileRects()
@@ -661,14 +892,14 @@ EndFunc   ;==>_Core_FindTileIndex
 ; -----------------------------------------------------------------------------
 ; Moves the focus to the neighbouring tile in a direction (issue #5). The
 ; neighbour is found geometrically from the last layout pass, so it works
-; with every layout. If the active window has no tile (floating, unmanaged,
-; desktop), the first tile is focused.
+; with every layout and continues on the neighbouring monitor. If the active
+; window has no tile (floating, unmanaged, desktop), the first tile is focused.
 ; -----------------------------------------------------------------------------
 Func _Core_FocusDirection($hActive, $sDirection)
     If $g_iLastTileCount = 0 Then Return
     Local $iSource = _Core_FindTileIndex($hActive)
-    Local $iTarget = 0
-    If $iSource >= 0 Then $iTarget = _Layout_FindNeighbor(_Core_LastTileRects(), $g_iLastTileCount, $iSource, $sDirection)
+    Local $iTarget = 0, $iMonitor = -1
+    If $iSource >= 0 Then $iTarget = _Core_FindDirectionalTarget($iSource, $sDirection, $iMonitor)
     If $iTarget < 0 Then
         _LogDebug("Focus " & $sDirection & ": no window in that direction.")
         Return
@@ -921,11 +1152,16 @@ EndFunc   ;==>_Core_DescribeLive
 
 ; Writes the complete model and order to the log.
 Func _Core_DumpState()
-    _LogInfo("===== State: layout=" & _Layout_GetName($g_iLayoutIndex) & ", managed=" & _Model_Count() & ", tiled=" & _Order_Count() & " =====")
+    _LogInfo("===== State: layout=" & _Layout_GetName($g_iLayoutIndex) & ", managed=" & _Model_Count() & ", tiled=" & _Order_Count() & _
+            ", monitors=" & _WorkArea_Count() & " =====")
+    For $i = 0 To _WorkArea_Count() - 1
+        _LogInfo("  monitor[" & $i & "] " & _WorkArea_Describe($i) & ", " & _Core_DescribeParams(_Core_GetParams(_WorkArea_GetId($i))))
+    Next
     Local $hWnd
     For $i = 0 To _Order_Count() - 1
         $hWnd = _Order_Get($i)
-        _LogInfo("  order[" & $i & "] " & _Core_Describe($hWnd) & (_Core_GetsTile($hWnd) ? "" : " (no tile: minimized, hidden or maximized)"))
+        _LogInfo("  order[" & $i & "] on " & _Model_Get($hWnd, "Monitor") & " " & _Core_Describe($hWnd) & _
+                (_Core_GetsTile($hWnd) ? "" : " (no tile: minimized, hidden or maximized)"))
     Next
     Local $aKeys = _Model_Keys()
     For $sKey In $aKeys
@@ -938,7 +1174,7 @@ Func _Core_DumpState()
         _LogInfo("  detail " & _Core_DescribeWindowState($hWnd))
     Next
     For $i = 0 To $g_iLastTileCount - 1
-        _LogInfo("  tile[" & $i & "] " & $g_aLastTiles[$i][1] & "," & $g_aLastTiles[$i][2] & " " & _
+        _LogInfo("  tile[" & $i & "] monitor " & $g_aLastTiles[$i][5] & ": " & $g_aLastTiles[$i][1] & "," & $g_aLastTiles[$i][2] & " " & _
                 $g_aLastTiles[$i][3] & "x" & $g_aLastTiles[$i][4] & " -> " & String($g_aLastTiles[$i][0]))
     Next
 EndFunc   ;==>_Core_DumpState

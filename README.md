@@ -3,14 +3,13 @@
 A dynamic tiling window manager for Windows 11, written in AutoIt.
 
 TilingWM automatically arranges all suitable top-level windows on the work area
-of the primary monitor (the screen without the taskbar). It reacts to windows
+of each monitor (the screen without the taskbar). It reacts to windows
 being opened, closed, minimized and restored through Windows hooks (no
 polling), and lets you rearrange windows by mouse (drag & drop) or by hotkey.
 
 Features: eight layouts with adjustable splits, floating windows (manual and
 by rule), drag & drop and hotkey reordering, directional focus, a coloured
-frame around the active window and a settings window. Currently the primary
-monitor is managed (multi-monitor support is planned, see issue #6).
+frame around the active window, a settings window and multiple monitors.
 
 ## Requirements
 
@@ -66,8 +65,9 @@ a hotkey.
 The focus and move hotkeys find the neighbouring window by the position of
 the tiles on the screen, so they work with every layout. If the active window is not
 tiled (floating, or no managed window is active), the first tile gets the
-focus. As in most tiling window managers, the arrow keys move the focus and
-Shift + arrow keys move the window. (Before version 0.5.0, `Ctrl+Alt+Left/Right`
+focus. At the edge of a monitor they continue on the neighbouring monitor
+(see "Multiple monitors"). As in most tiling window managers, the arrow keys
+move the focus and Shift + arrow keys move the window. (Before version 0.5.0, `Ctrl+Alt+Left/Right`
 moved the window; an existing `TilingWM.ini` with these old defaults is
 updated automatically once.)
 
@@ -112,8 +112,9 @@ is chosen in the settings window (*Layout* tab).
   `Ctrl+Alt+Shift+,` / `Ctrl+Alt+Shift+.` change the number of windows in it,
   `Ctrl+Alt+Backspace` resets the split.
 - The main area share is limited to 10-90 %, the number of main windows to
-  1-10. Every layout keeps its own split while TilingWM runs; after a restart
-  the defaults (`MasterRatio`, `MasterCount`) apply.
+  1-10. Every layout keeps its own split on every monitor while TilingWM
+  runs; the hotkeys change the split on the monitor of the active window.
+  After a restart the defaults (`MasterRatio`, `MasterCount`) apply.
 
 ## Mouse
 
@@ -173,6 +174,38 @@ An empty `ActiveBorderColor` turns the frame off. Only windows managed by
 TilingWM are coloured; when TilingWM exits, all borders get their normal
 colour back. The frame does not change the window size, so the tiling is not
 affected.
+
+## Multiple monitors
+
+Every monitor is tiled on its own, with its own windows and its own split;
+all monitors use the same layout and the same gaps. The primary monitor is
+not special.
+
+- A new window is tiled on the monitor it appears on.
+- **Mouse:** drag a window to another monitor. Released over a tile there, the
+  two windows swap places (and monitors); released anywhere else on that
+  monitor, the window is added to it.
+- **Keyboard:** the move hotkeys (`Ctrl+Alt+Shift+arrow keys`) move the window
+  to the neighbouring monitor when there is no other window in that direction
+  on its own monitor. It takes over the tile next to the edge it comes from
+  (on an empty monitor the whole monitor). The focus hotkeys work the same way.
+  There is no separate "move to next monitor" hotkey.
+- Moving a window with the Windows shortcut `Win+Shift+Left/Right` works too:
+  it is tiled on the new monitor from then on.
+- When a monitor is disconnected, its windows are tiled on the monitor that
+  Windows moves them to. Connecting or rearranging monitors re-tiles
+  everything.
+- Gaps and border widths are in physical pixels on every monitor; they are
+  not scaled with the monitor's display scaling.
+
+## Virtual desktops
+
+TilingWM has no workspaces of its own; use the virtual desktops of Windows 11
+(`Win+Ctrl+D`, `Win+Tab`, `Win+Ctrl+Left/Right`). Windows on other desktops
+are hidden by Windows: they get no tile and keep their place, so every desktop
+effectively has its own arrangement. A window moved to another desktop
+(`Win+Tab` → *Move to*) leaves the tiling of the current desktop; windows that
+are shown on all desktops are tiled on every desktop.
 
 ## Screen changes
 
@@ -294,7 +327,7 @@ lib/
   Filter.au3          tileability filter + rules                 (detection)
   Hooks.au3           shell hook + WinEvent hooks                (detection)
   Layouts.au3         layout registry + pure layout functions    (layout)
-  WorkArea.au3        work area per monitor                      (layout input)
+  WorkArea.au3        monitors and their work areas             (layout input)
   Apply.au3           moving windows, Windows 11 frame correction (apply)
   Border.au3          coloured frame around the active window      (apply)
   Core.au3            glue: events -> model -> layout -> apply, drag & drop
@@ -377,6 +410,5 @@ Add a test for the new function to `tests/Tests.au3`.
 
 ## Not implemented yet
 
-Multiple monitors (issue #6) and a drop preview while dragging. Virtual
-desktops are not implemented by TilingWM: the virtual desktops of Windows 11
-are used (windows on other desktops are hidden by Windows and get no tile).
+A drop preview while dragging, and per-monitor settings (a different layout
+or different gaps per monitor).

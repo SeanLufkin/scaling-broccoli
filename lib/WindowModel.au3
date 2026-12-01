@@ -18,7 +18,9 @@
 ;   Geometry : OrigX, OrigY, OrigW, OrigH, HasOrig, WasMaximized
 ;              (normal/restored rectangle from GetWindowPlacement before tiling,
 ;              plus the maximized state; used to restore floating windows)
-;   Mapping  : Monitor, Workspace (always 0 in version 1)
+;   Mapping  : Monitor (device name of the monitor the window is tiled on,
+;              e.g. "\\.\DISPLAY1"; "" until it is tiled), PlacedOn (monitor
+;              of the last tile it was moved to)
 ;   Runtime  : Dragging, DragStartW, DragStartH,
 ;              Maximized (last known maximized state; a tiled window that the
 ;              user maximizes stays maximized and gets no tile meanwhile)
@@ -119,9 +121,10 @@ Func _Model_Add($hWnd, $sProcess, $sClass, $sTitle)
     $oRec.Item("OrigH") = 0
     $oRec.Item("HasOrig") = False
     $oRec.Item("WasMaximized") = False
-    ; Assignment (multi monitor / workspaces are planned, always 0 in v1)
-    $oRec.Item("Monitor") = 0
-    $oRec.Item("Workspace") = 0
+    ; Assignment to a monitor (see Core.au3). Virtual desktops are the ones of
+    ; Windows 11: windows on other desktops are cloaked and get no tile.
+    $oRec.Item("Monitor") = ""
+    $oRec.Item("PlacedOn") = ""
     ; Runtime
     $oRec.Item("Dragging") = False
     $oRec.Item("DragStartW") = 0
@@ -245,6 +248,20 @@ Func _Order_Append($hWnd)
     $g_iOrderCount += 1
     Return True
 EndFunc   ;==>_Order_Append
+
+; Inserts a window before index $iIndex (appends for an index past the end).
+; A window that is already in the order is not added twice.
+Func _Order_Insert($iIndex, $hWnd)
+    If _Order_IndexOf($hWnd) >= 0 Then Return False
+    If $iIndex < 0 Or $iIndex > $g_iOrderCount Then $iIndex = $g_iOrderCount
+    If $g_iOrderCount >= UBound($g_aOrder) Then ReDim $g_aOrder[UBound($g_aOrder) * 2]
+    For $i = $g_iOrderCount To $iIndex + 1 Step -1
+        $g_aOrder[$i] = $g_aOrder[$i - 1]
+    Next
+    $g_aOrder[$iIndex] = $hWnd
+    $g_iOrderCount += 1
+    Return True
+EndFunc   ;==>_Order_Insert
 
 ; Removes a window and closes the gap.
 Func _Order_Remove($hWnd)

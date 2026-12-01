@@ -2,7 +2,7 @@
 #AutoIt3Wrapper_Au3Check_Parameters=-d -w 1 -w 2 -w 3 -w 4 -w 6
 ; =============================================================================
 ; TilingWM - a dynamic tiling window manager for Windows 11, written in AutoIt.
-; Version 1: primary monitor, Fibonacci layout, event driven (no polling).
+; Tiles every monitor separately, event driven (no polling).
 ;
 ; Architecture (three strictly separated layers):
 ;   1. Detection  : Hooks.au3 (events), Filter.au3 (filter + rules),
@@ -39,7 +39,7 @@ Opt("GUIOnEventMode", 1)   ; settings window runs in event mode (non-modal)
 #include "lib\Tray.au3"
 
 Global Const $APP_NAME = "TilingWM"
-Global Const $APP_VERSION = "0.6.0"
+Global Const $APP_VERSION = "0.7.0"
 
 _Main()
 

@@ -45,6 +45,8 @@ Global Const $W32_DWMWA_COLOR_DEFAULT = 0xFFFFFFFF ; system default border colou
 
 ; --- Misc -----------------------------------------------------------------------
 Global Const $W32_SPI_GETWORKAREA = 0x0030
+Global Const $W32_MONITOR_DEFAULTTONEAREST = 2
+Global Const $W32_MONITORINFOF_PRIMARY = 1
 Global Const $W32_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 Global Const $W32_DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
 Global Const $W32_tagRECT = "long Left;long Top;long Right;long Bottom"
@@ -262,6 +264,79 @@ Func _W32_GetPrimaryWorkArea()
     If @error Or Not $aRet[0] Then Return SetError(1, 0, 0)
     Return __W32_RectToXYWH($tRect)
 EndFunc   ;==>_W32_GetPrimaryWorkArea
+
+; =============================================================================
+; Monitors
+; =============================================================================
+
+; Monitor handles collected by the EnumDisplayMonitors callback.
+Global $__g_aW32Monitors[1]
+Global $__g_iW32MonitorCount = 0
+
+; -----------------------------------------------------------------------------
+; Returns the handles (HMONITOR) of all display monitors as a 1D array, or
+; sets @error. The callback runs synchronously inside EnumDisplayMonitors.
+; -----------------------------------------------------------------------------
+Func _W32_EnumMonitors()
+    $__g_iW32MonitorCount = 0
+    ReDim $__g_aW32Monitors[8]
+    Local $hCallback = DllCallbackRegister("__W32_OnEnumMonitor", "bool", "handle;handle;ptr;lparam")
+    If $hCallback = 0 Then Return SetError(1, 0, 0)
+    Local $aRet = DllCall("user32.dll", "bool", "EnumDisplayMonitors", "handle", 0, "ptr", 0, _
+            "ptr", DllCallbackGetPtr($hCallback), "lparam", 0)
+    Local $iError = @error
+    DllCallbackFree($hCallback)
+    If $iError Or Not $aRet[0] Or $__g_iW32MonitorCount = 0 Then Return SetError(2, 0, 0)
+    Local $aMonitors[$__g_iW32MonitorCount]
+    For $i = 0 To $__g_iW32MonitorCount - 1
+        $aMonitors[$i] = $__g_aW32Monitors[$i]
+    Next
+    Return $aMonitors
+EndFunc   ;==>_W32_EnumMonitors
+
+Func __W32_OnEnumMonitor($hMonitor, $hDC, $pRect, $lParam)
+    #forceref $hDC, $pRect, $lParam
+    If $__g_iW32MonitorCount >= UBound($__g_aW32Monitors) Then ReDim $__g_aW32Monitors[UBound($__g_aW32Monitors) * 2]
+    $__g_aW32Monitors[$__g_iW32MonitorCount] = $hMonitor
+    $__g_iW32MonitorCount += 1
+    Return True
+EndFunc   ;==>__W32_OnEnumMonitor
+
+; -----------------------------------------------------------------------------
+; Information about one monitor (GetMonitorInfo with MONITORINFOEX):
+;   [0] device name, e.g. "\\.\DISPLAY1"
+;   [1..4] work area (without taskbar) as x, y, w, h
+;   [5..8] whole monitor as x, y, w, h
+;   [9] True for the primary monitor
+; Sets @error on failure.
+; -----------------------------------------------------------------------------
+Func _W32_GetMonitorInfo($hMonitor)
+    Local $tInfo = DllStructCreate("dword Size;long MonLeft;long MonTop;long MonRight;long MonBottom;" & _
+            "long WorkLeft;long WorkTop;long WorkRight;long WorkBottom;dword Flags;wchar Device[32]")
+    DllStructSetData($tInfo, "Size", DllStructGetSize($tInfo))
+    Local $aRet = DllCall("user32.dll", "bool", "GetMonitorInfoW", "handle", $hMonitor, "struct*", $tInfo)
+    If @error Or Not $aRet[0] Then Return SetError(1, 0, 0)
+    Local $aInfo[10]
+    $aInfo[0] = DllStructGetData($tInfo, "Device")
+    $aInfo[1] = DllStructGetData($tInfo, "WorkLeft")
+    $aInfo[2] = DllStructGetData($tInfo, "WorkTop")
+    $aInfo[3] = DllStructGetData($tInfo, "WorkRight") - $aInfo[1]
+    $aInfo[4] = DllStructGetData($tInfo, "WorkBottom") - $aInfo[2]
+    $aInfo[5] = DllStructGetData($tInfo, "MonLeft")
+    $aInfo[6] = DllStructGetData($tInfo, "MonTop")
+    $aInfo[7] = DllStructGetData($tInfo, "MonRight") - $aInfo[5]
+    $aInfo[8] = DllStructGetData($tInfo, "MonBottom") - $aInfo[6]
+    $aInfo[9] = BitAND(DllStructGetData($tInfo, "Flags"), $W32_MONITORINFOF_PRIMARY) <> 0
+    Return $aInfo
+EndFunc   ;==>_W32_GetMonitorInfo
+
+; Monitor (HMONITOR) that contains the largest part of a window, or the
+; nearest one. Returns 0 on failure.
+Func _W32_MonitorFromWindow($hWnd)
+    Local $aRet = DllCall("user32.dll", "handle", "MonitorFromWindow", "hwnd", $hWnd, "dword", $W32_MONITOR_DEFAULTTONEAREST)
+    If @error Then Return 0
+    Return $aRet[0]
+EndFunc   ;==>_W32_MonitorFromWindow
 
 ; =============================================================================
 ; Input / focus / process

@@ -48,8 +48,9 @@ summary comment describing what was implemented.
 - New layouts: pure function `_Layout_<Name>($aArea, $iCount, $aParams)`
   registered in `_Layout_RegisterBuiltins()`, optionally with a pure resize
   handler `_LayoutResize_<Name>(...)` that turns a mouse resize into new
-  parameters (see README). Layout parameters live per layout in Core
-  (`$g_aLayoutParams`).
+  parameters (see README). Layout parameters live per monitor and layout in
+  Core (`_Core_GetParams` / `_Core_SetParams`); layout functions only ever see
+  the work area and the windows of one monitor.
 - New hotkey actions: add a row to `$CFG_HOTKEY_DEFAULTS` (`Config.au3`) and
   a `_Cmd_<Action>` function; the settings window picks it up automatically.
 - New settings: default/range constants in `Config.au3`, loading in

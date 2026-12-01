@@ -316,6 +316,49 @@ Func _Layout_FindNeighbor($aRects, $iCount, $iSource, $sDirection)
     Return $iBest
 EndFunc   ;==>_Layout_FindNeighbor
 
+; -----------------------------------------------------------------------------
+; Finds the tile through which one "enters" a group of tiles (e.g. the tiles
+; of the neighbouring monitor) when coming from $aSource ([x, y, w, h]) in a
+; direction: for "right" the tile at the left edge, for "left" the one at the
+; right edge, for "down" the top one, for "up" the bottom one. Among tiles at
+; that edge (1 px tolerance) the one whose centre is closest to the centre of
+; the source on the other axis wins. Pure function.
+;
+;   $aRects  2D array [n][4] of [x, y, w, h]; $iCount valid rows
+;   Returns  index of the tile or -1 (no tiles, unknown direction).
+; -----------------------------------------------------------------------------
+Func _Layout_FindEntryTile($aRects, $iCount, $aSource, $sDirection)
+    Local $fSCX = $aSource[0] + $aSource[2] / 2, $fSCY = $aSource[1] + $aSource[3] / 2
+    Local $iBest = -1, $fBestEdge = 0, $fBestPerp = 0, $fEdge, $fPerp
+    For $i = 0 To $iCount - 1
+        Switch $sDirection
+            Case "right"
+                $fEdge = $aRects[$i][0]
+            Case "left"
+                $fEdge = -($aRects[$i][0] + $aRects[$i][2])
+            Case "down"
+                $fEdge = $aRects[$i][1]
+            Case "up"
+                $fEdge = -($aRects[$i][1] + $aRects[$i][3])
+            Case Else
+                Return -1
+        EndSwitch
+        If $sDirection = "left" Or $sDirection = "right" Then
+            $fPerp = Abs($aRects[$i][1] + $aRects[$i][3] / 2 - $fSCY)
+        Else
+            $fPerp = Abs($aRects[$i][0] + $aRects[$i][2] / 2 - $fSCX)
+        EndIf
+        If $iBest < 0 Or $fEdge < $fBestEdge - 1 Or (Abs($fEdge - $fBestEdge) <= 1 And $fPerp < $fBestPerp) Then
+            ; A clearly better edge resets the tie-break; within the tolerance
+            ; the edge of the first tile at that edge is kept as reference.
+            If $iBest < 0 Or $fEdge < $fBestEdge - 1 Then $fBestEdge = $fEdge
+            $iBest = $i
+            $fBestPerp = $fPerp
+        EndIf
+    Next
+    Return $iBest
+EndFunc   ;==>_Layout_FindEntryTile
+
 ; =============================================================================
 ; Helpers for layout functions
 ; =============================================================================
