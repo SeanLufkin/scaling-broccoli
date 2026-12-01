@@ -52,6 +52,11 @@ Func _Core_NextLayout()
     _Core_SetLayoutIndex(Mod($g_iLayoutIndex + 1, _Layout_Count()))
 EndFunc   ;==>_Core_NextLayout
 
+; True for an empty window handle (0).
+Func _Core_IsNullHandle($hWnd)
+    Return String(HWnd($hWnd)) = String(HWnd(0))
+EndFunc   ;==>_Core_IsNullHandle
+
 ; Single place that changes the active layout (keeps log and tray tooltip in sync).
 Func _Core_SetLayoutIndex($iIndex)
     $g_iLayoutIndex = $iIndex
@@ -122,22 +127,25 @@ Func _Core_HandleEvent($iType, $hWnd)
             ; _Filter_IsPresent() keeps them out of the layout until they are
             ; shown again. A window that was still closing is caught by the
             ; later EVENT_OBJECT_DESTROY ($EVT_OBJECT_DESTROYED) or HIDE event.
-            If Not _W32_IsWindow($hWnd) Then
+            ; Many of these shell messages carry no window handle; ignore them.
+            If _Core_IsNullHandle($hWnd) Then Return
+            Local $bExists = _W32_IsWindow($hWnd), $bManaged = _Model_Has($hWnd)
+            _LogDebug("Window closed or hidden: " & String($hWnd) & " exists=" & $bExists & _
+                    " managed=" & $bManaged & " tiled=" & _Model_IsTiled($hWnd))
+            If Not $bExists Then
                 If _Core_IsDragWindow($hWnd) Then $g_hDragWnd = 0
-                If _Model_Has($hWnd) Then
+                If $bManaged Then
                     _LogInfo("Window gone: " & _Core_Describe($hWnd))
                     _Model_Remove($hWnd)
-                    _Core_RequestLayout()
                 EndIf
-            ElseIf _Model_Has($hWnd) Then
-                ; Hidden - or still being destroyed. The requested layout pass
-                ; prunes the record if the window is gone by then.
-                _LogDebug("Window hidden or closing: " & _Core_Describe($hWnd))
-                _Core_RequestLayout()
-                ; Safety net: look again once the window had time to close.
-                $g_bRecheckPending = True
-                $g_hRecheckTimer = TimerInit()
             EndIf
+            ; Always re-tile - also when the window is no longer in the model -
+            ; and look again once more after a second, in case the window was
+            ; still closing. Both are debounced and cheap: windows that are
+            ; already in place are not moved.
+            _Core_RequestLayout()
+            $g_bRecheckPending = True
+            $g_hRecheckTimer = TimerInit()
 
         Case $EVT_MOVESIZE_START
             _Core_OnDragStart($hWnd)
@@ -158,7 +166,9 @@ Func _Core_HandleEvent($iType, $hWnd)
 
         Case $EVT_VISIBILITY_CHANGED
             ; A managed window was shown or hidden: it gains or loses its tile.
-            If _Model_IsTiled($hWnd) Then _Core_RequestLayout()
+            ; (The hook only forwards windows that were in the model.)
+            _LogDebug("Visibility changed: " & String($hWnd) & " visible=" & _W32_IsWindowVisible($hWnd))
+            _Core_RequestLayout()
 
         Case $EVT_WORKAREA_CHANGED
             _LogInfo("Work area changed, re-tiling.")
@@ -313,7 +323,8 @@ EndFunc   ;==>_Core_RetryUnmovable
 ; -----------------------------------------------------------------------------
 Func _Core_Relayout()
     $g_bLayoutPending = False
-    _Model_PruneDead()
+    Local $iPruned = _Model_PruneDead()
+    If $iPruned > 0 Then _LogDebug("Relayout: removed " & $iPruned & " closed window(s) from the model.")
     If IsHWnd($g_hDragWnd) And Not _W32_IsWindow($g_hDragWnd) Then $g_hDragWnd = 0
 
     ; 1. Collect tiled windows that get a tile, in order (minimized, hidden,
