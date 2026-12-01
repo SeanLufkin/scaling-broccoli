@@ -19,6 +19,12 @@ Global $g_bLayoutPending = False
 Global $g_hPendingFirst = 0      ; timer of the first event of the current burst
 Global $g_hPendingLast = 0       ; timer of the latest event
 
+; One delayed re-check, e.g. for windows that the shell reported as destroyed
+; while they were still closing. Not polling: armed only by such an event.
+Global Const $CORE_RECHECK_DELAY_MS = 1000
+Global $g_bRecheckPending = False
+Global $g_hRecheckTimer = 0
+
 ; --- Result of the last layout pass (used for drag & drop hit testing and,
 ;     later, for a drop preview). [i][0] = hWnd, [i][1..4] = x, y, w, h
 Global $g_aLastTiles[1][5]
@@ -68,6 +74,11 @@ EndFunc   ;==>_Core_RequestLayout
 ; A burst of events is merged into one re-layout: it runs when no new event
 ; arrived for DebounceMs, or at the latest DebounceMaxMs after the first event.
 Func _Core_IsLayoutDue()
+    If $g_bRecheckPending And TimerDiff($g_hRecheckTimer) >= $CORE_RECHECK_DELAY_MS Then
+        $g_bRecheckPending = False
+        _LogDebug("Delayed re-check.")
+        Return True
+    EndIf
     If Not $g_bLayoutPending Then Return False
     If TimerDiff($g_hPendingLast) >= $g_iDebounceMs Then Return True
     Return TimerDiff($g_hPendingFirst) >= $g_iDebounceMaxMs
@@ -102,12 +113,15 @@ Func _Core_HandleEvent($iType, $hWnd)
     If $iType <> $EVT_WINDOW_REDRAW Then _LogDebug("Event " & _Queue_EventName($iType) & " " & String($hWnd))
 
     Switch $iType
-        Case $EVT_WINDOW_DESTROYED
-            ; The shell sends this when a window is destroyed AND when it is only
-            ; hidden (e.g. minimized to the tray). Hidden windows stay in the
-            ; model with their place in the order and their saved geometry;
+        Case $EVT_WINDOW_DESTROYED, $EVT_OBJECT_DESTROYED
+            ; The shell sends HSHELL_WINDOWDESTROYED when the taskbar button goes
+            ; away: when a window is destroyed, when it is only hidden (e.g.
+            ; minimized to the tray), and sometimes shortly BEFORE a closing
+            ; window really disappears. Hidden windows stay in the model with
+            ; their place in the order and their saved geometry;
             ; _Filter_IsPresent() keeps them out of the layout until they are
-            ; shown again.
+            ; shown again. A window that was still closing is caught by the
+            ; later EVENT_OBJECT_DESTROY ($EVT_OBJECT_DESTROYED) or HIDE event.
             If Not _W32_IsWindow($hWnd) Then
                 If _Core_IsDragWindow($hWnd) Then $g_hDragWnd = 0
                 If _Model_Has($hWnd) Then
@@ -120,6 +134,9 @@ Func _Core_HandleEvent($iType, $hWnd)
                 ; prunes the record if the window is gone by then.
                 _LogDebug("Window hidden or closing: " & _Core_Describe($hWnd))
                 _Core_RequestLayout()
+                ; Safety net: look again once the window had time to close.
+                $g_bRecheckPending = True
+                $g_hRecheckTimer = TimerInit()
             EndIf
 
         Case $EVT_MOVESIZE_START
@@ -138,6 +155,10 @@ Func _Core_HandleEvent($iType, $hWnd)
 
         Case $EVT_LOCATION_CHANGED
             _Core_OnLocationChanged($hWnd)
+
+        Case $EVT_VISIBILITY_CHANGED
+            ; A managed window was shown or hidden: it gains or loses its tile.
+            If _Model_IsTiled($hWnd) Then _Core_RequestLayout()
 
         Case $EVT_WORKAREA_CHANGED
             _LogInfo("Work area changed, re-tiling.")

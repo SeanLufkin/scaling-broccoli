@@ -14,6 +14,11 @@
 ;                                           virtual desktop switches
 ;       EVENT_OBJECT_LOCATIONCHANGE      -> maximize / restore of managed windows
 ;                                           (Win+Up, double click on the title bar)
+;       EVENT_OBJECT_DESTROY/SHOW/HIDE   -> a managed window is really destroyed,
+;                                           shown or hidden. HSHELL_WINDOWDESTROYED
+;                                           arrives when the taskbar button goes away,
+;                                           which can be before the window itself
+;                                           disappears (e.g. Windows 11 Notepad).
 ;
 ;  3. Broadcast messages to the hidden window: WM_DISPLAYCHANGE,
 ;     WM_SETTINGCHANGE (SPI_SETWORKAREA) and WM_DPICHANGED -> the work area
@@ -21,9 +26,9 @@
 ;
 ; The handlers do nothing but push an event into the queue (EventQueue.au3).
 ; Everything else happens in the main loop. The only extra work is in the
-; LOCATIONCHANGE handler: this event fires for every moving object in the
-; system, so it forwards only windows that are in the model (a read-only
-; dictionary lookup, no Win32 calls) to keep the queue small.
+; LOCATIONCHANGE and DESTROY/SHOW/HIDE handlers: these events fire for every
+; object in the system, so they forward only windows that are in the model
+; (a read-only dictionary lookup, no Win32 calls) to keep the queue small.
 ; =============================================================================
 
 #include <GUIConstantsEx.au3>
@@ -44,6 +49,9 @@ Global Const $HOOK_EVENT_SYSTEM_MINIMIZEEND = 0x0017
 Global Const $HOOK_EVENT_OBJECT_CLOAKED = 0x8017
 Global Const $HOOK_EVENT_OBJECT_UNCLOAKED = 0x8018
 Global Const $HOOK_EVENT_OBJECT_LOCATIONCHANGE = 0x800B
+Global Const $HOOK_EVENT_OBJECT_DESTROY = 0x8001
+Global Const $HOOK_EVENT_OBJECT_SHOW = 0x8002
+Global Const $HOOK_EVENT_OBJECT_HIDE = 0x8003
 Global Const $HOOK_WINEVENT_OUTOFCONTEXT = 0x0000
 Global Const $HOOK_WINEVENT_SKIPOWNPROCESS = 0x0002
 Global Const $HOOK_OBJID_WINDOW = 0
@@ -63,6 +71,7 @@ Global $g_hWinEventCallback = 0        ; DllCallbackRegister handle
 Global $g_hWinEventHookSystem = 0      ; hook for MOVESIZE* .. MINIMIZE*
 Global $g_hWinEventHookCloak = 0       ; hook for OBJECT_CLOAKED / UNCLOAKED
 Global $g_hWinEventHookLocation = 0    ; hook for OBJECT_LOCATIONCHANGE
+Global $g_hWinEventHookLifetime = 0    ; hook for OBJECT_DESTROY .. OBJECT_HIDE
 Global $g_bWorkAreaMsgsRegistered = False
 
 ; -----------------------------------------------------------------------------
@@ -121,6 +130,10 @@ Func _Hooks_Init()
     $g_hWinEventHookLocation = __Hooks_SetWinEventHook($HOOK_EVENT_OBJECT_LOCATIONCHANGE, $HOOK_EVENT_OBJECT_LOCATIONCHANGE)
     If $g_hWinEventHookLocation = 0 Then _LogWarn("SetWinEventHook (location) failed; maximizing a tiled window is noticed late.")
 
+    ; Needed to notice windows that disappear after the shell already reported them.
+    $g_hWinEventHookLifetime = __Hooks_SetWinEventHook($HOOK_EVENT_OBJECT_DESTROY, $HOOK_EVENT_OBJECT_HIDE)
+    If $g_hWinEventHookLifetime = 0 Then _LogWarn("SetWinEventHook (destroy/show/hide) failed; closed windows may keep their tile.")
+
     _LogInfo("Hooks installed (shell hook message 0x" & Hex($g_iShellHookMsg, 4) & ").")
     Return True
 EndFunc   ;==>_Hooks_Init
@@ -151,6 +164,10 @@ Func _Hooks_Shutdown()
     If $g_hWinEventHookLocation <> 0 Then
         DllCall("user32.dll", "bool", "UnhookWinEvent", "handle", $g_hWinEventHookLocation)
         $g_hWinEventHookLocation = 0
+    EndIf
+    If $g_hWinEventHookLifetime <> 0 Then
+        DllCall("user32.dll", "bool", "UnhookWinEvent", "handle", $g_hWinEventHookLifetime)
+        $g_hWinEventHookLifetime = 0
     EndIf
     If $g_hWinEventCallback <> 0 Then
         DllCallbackFree($g_hWinEventCallback)
@@ -220,5 +237,9 @@ Func _Hooks_OnWinEvent($hHook, $iEvent, $hWnd, $iObjectId, $iChildId, $iThreadId
             _Queue_Push($EVT_CLOAK_CHANGED, $hWnd)
         Case $HOOK_EVENT_OBJECT_LOCATIONCHANGE
             If _Model_Has($hWnd) Then _Queue_Push($EVT_LOCATION_CHANGED, $hWnd)
+        Case $HOOK_EVENT_OBJECT_DESTROY
+            If _Model_Has($hWnd) Then _Queue_Push($EVT_OBJECT_DESTROYED, $hWnd)
+        Case $HOOK_EVENT_OBJECT_SHOW, $HOOK_EVENT_OBJECT_HIDE
+            If _Model_Has($hWnd) Then _Queue_Push($EVT_VISIBILITY_CHANGED, $hWnd)
     EndSwitch
 EndFunc   ;==>_Hooks_OnWinEvent
