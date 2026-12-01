@@ -20,6 +20,7 @@ Opt("MustDeclareVars", 1)
 
 Global $g_iPassed = 0, $g_iFailed = 0
 Global $g_sFailures = ""   ; names of failed tests, shown in the message box
+Global $g_aTestParams = _Layout_DefaultParams(0.5, 1) ; default layout parameters
 
 _Layout_RegisterBuiltins()
 _Test_Fibonacci()
@@ -31,6 +32,8 @@ _Test_Queue()
 _Test_Config()
 _Test_Colors()
 _Test_Neighbors()
+_Test_NewLayouts()
+_Test_LayoutResize()
 
 Global $sSummary = $g_iPassed & " passed, " & $g_iFailed & " failed"
 ConsoleWrite($sSummary & @CRLF)
@@ -54,14 +57,14 @@ EndFunc   ;==>_AssertRect
 
 Func _Test_Fibonacci()
     Local $aArea[4] = [0, 0, 1000, 800]
-    Local $a = _Layout_Fibonacci($aArea, 1)
+    Local $a = _Layout_Fibonacci($aArea, 1, $g_aTestParams)
     _AssertRect($a, 0, 0, 0, 1000, 800, "fib 1 window fills area")
 
-    $a = _Layout_Fibonacci($aArea, 2)
+    $a = _Layout_Fibonacci($aArea, 2, $g_aTestParams)
     _AssertRect($a, 0, 0, 0, 500, 800, "fib 2: first left half")
     _AssertRect($a, 1, 500, 0, 500, 800, "fib 2: second right half")
 
-    $a = _Layout_Fibonacci($aArea, 4)
+    $a = _Layout_Fibonacci($aArea, 4, $g_aTestParams)
     _AssertRect($a, 0, 0, 0, 500, 800, "fib 4: #1 left")
     _AssertRect($a, 1, 500, 0, 500, 400, "fib 4: #2 top right")
     _AssertRect($a, 2, 500, 400, 250, 400, "fib 4: #3 bottom right, left part")
@@ -69,7 +72,7 @@ Func _Test_Fibonacci()
 
     ; Odd sizes: no pixel may be lost.
     Local $aOdd[4] = [10, 20, 1001, 801]
-    $a = _Layout_Fibonacci($aOdd, 3)
+    $a = _Layout_Fibonacci($aOdd, 3, $g_aTestParams)
     _Assert($a[0][2] + $a[1][2] = 1001, "fib odd width covers area")
     _Assert($a[1][3] + $a[2][3] = 801, "fib odd height covers area")
 EndFunc   ;==>_Test_Fibonacci
@@ -77,13 +80,13 @@ EndFunc   ;==>_Test_Fibonacci
 Func _Test_Gaps()
     Local $aWork[4] = [0, 0, 1000, 800]
     Local $iFib = _Layout_Find("fibonacci")
-    Local $a = _Layout_Compute($iFib, $aWork, 2, 10, 5)
+    Local $a = _Layout_Compute($iFib, $aWork, 2, 10, 5, $g_aTestParams)
     _Assert(Not @error, "compute without error")
     _AssertRect($a, 0, 5, 5, 490, 790, "gap: left tile")
     _AssertRect($a, 1, 505, 5, 490, 790, "gap: right tile")
     _Assert($a[1][0] - ($a[0][0] + $a[0][2]) = 10, "gap: exactly 10 px between tiles")
 
-    _Layout_Compute($iFib, $aWork, 0, 10, 5)
+    _Layout_Compute($iFib, $aWork, 0, 10, 5, $g_aTestParams)
     _Assert(@error = 1, "compute with 0 windows fails")
 EndFunc   ;==>_Test_Gaps
 
@@ -94,7 +97,7 @@ Func _Test_Registry()
     _Assert(Not _Layout_Register("fibonacci", "_Layout_Fibonacci"), "duplicate registration rejected")
     _Layout_Register("broken", "_Layout_DoesNotExist")
     Local $aWork[4] = [0, 0, 100, 100]
-    _Layout_Compute(_Layout_Find("broken"), $aWork, 1, 0, 0)
+    _Layout_Compute(_Layout_Find("broken"), $aWork, 1, 0, 0, $g_aTestParams)
     _Assert(@error = 2, "missing layout function detected")
 EndFunc   ;==>_Test_Registry
 
@@ -221,7 +224,7 @@ Func _Test_Neighbors()
     ;   |     | 2| 3|
     ;   +-----+--+--+
     Local $aArea[4] = [0, 0, 1000, 800]
-    Local $a = _Layout_Fibonacci($aArea, 4)
+    Local $a = _Layout_Fibonacci($aArea, 4, $g_aTestParams)
     _Assert(_Layout_FindNeighbor($a, 4, 0, "right") = 1, "neighbour: 0 right -> 1 (tie broken by order)")
     _Assert(_Layout_FindNeighbor($a, 4, 0, "left") = -1, "neighbour: nothing left of 0")
     _Assert(_Layout_FindNeighbor($a, 4, 3, "left") = 2, "neighbour: 3 left -> 2")
@@ -233,7 +236,134 @@ Func _Test_Neighbors()
     _Assert(_Layout_FindNeighbor($a, 4, 0, "sideways") = -1, "neighbour: unknown direction")
 
     ; With gaps the tiles do not touch; neighbours must still be found.
-    Local $g = _Layout_Compute(_Layout_Find("fibonacci"), $aArea, 4, 10, 10)
+    Local $g = _Layout_Compute(_Layout_Find("fibonacci"), $aArea, 4, 10, 10, $g_aTestParams)
     _Assert(_Layout_FindNeighbor($g, 4, 2, "right") = 3, "neighbour with gaps: 2 right -> 3")
     _Assert(_Layout_FindNeighbor($g, 4, 3, "up") = 1, "neighbour with gaps: 3 up -> 1")
 EndFunc   ;==>_Test_Neighbors
+
+; Checks that the rectangles cover the area exactly once (sum of areas, all
+; inside the area, no overlaps). Not for monocle.
+Func _CoversArea($a, $iCount, $aArea)
+    Local $iSum = 0
+    For $i = 0 To $iCount - 1
+        If $a[$i][0] < $aArea[0] Or $a[$i][1] < $aArea[1] Or $a[$i][0] + $a[$i][2] > $aArea[0] + $aArea[2] _
+                Or $a[$i][1] + $a[$i][3] > $aArea[1] + $aArea[3] Or $a[$i][2] < 1 Or $a[$i][3] < 1 Then Return False
+        $iSum += $a[$i][2] * $a[$i][3]
+        For $j = $i + 1 To $iCount - 1
+            If $a[$i][0] < $a[$j][0] + $a[$j][2] And $a[$j][0] < $a[$i][0] + $a[$i][2] _
+                    And $a[$i][1] < $a[$j][1] + $a[$j][3] And $a[$j][1] < $a[$i][1] + $a[$i][3] Then Return False
+        Next
+    Next
+    Return $iSum = $aArea[2] * $aArea[3]
+EndFunc   ;==>_CoversArea
+
+Func _Test_NewLayouts()
+    Local $aArea[4] = [0, 0, 1000, 800]
+    Local $aOdd[4] = [7, 3, 1001, 799]
+    Local $a, $sName
+    Local $aNames[7] = ["fibonacci", "master-stack", "wide", "centered-master", "columns", "rows", "grid"]
+    For $sName In $aNames
+        For $n = 1 To 7
+            $a = Call($g_aLayouts[_Layout_Find($sName)][1], $aOdd, $n, $g_aTestParams)
+            _Assert(_CoversArea($a, $n, $aOdd), "layout " & $sName & " with " & $n & " windows covers the area exactly")
+        Next
+    Next
+
+    $a = _Layout_MasterStack($aArea, 3, $g_aTestParams)
+    _AssertRect($a, 0, 0, 0, 500, 800, "master-stack: master left")
+    _AssertRect($a, 1, 500, 0, 500, 400, "master-stack: stack top")
+    _AssertRect($a, 2, 500, 400, 500, 400, "master-stack: stack bottom")
+
+    Local $aTwoMasters = _Layout_DefaultParams(0.6, 2)
+    $a = _Layout_MasterStack($aArea, 3, $aTwoMasters)
+    _AssertRect($a, 0, 0, 0, 600, 400, "master-stack: two masters, ratio 0.6 (1)")
+    _AssertRect($a, 1, 0, 400, 600, 400, "master-stack: two masters, ratio 0.6 (2)")
+    _AssertRect($a, 2, 600, 0, 400, 800, "master-stack: one stack window")
+
+    $a = _Layout_Wide($aArea, 3, $g_aTestParams)
+    _AssertRect($a, 0, 0, 0, 1000, 400, "wide: master on top")
+    _AssertRect($a, 1, 0, 400, 500, 400, "wide: stack left")
+
+    $a = _Layout_CenteredMaster($aArea, 3, $g_aTestParams)
+    _AssertRect($a, 0, 250, 0, 500, 800, "centered-master: master in the middle")
+    _AssertRect($a, 1, 750, 0, 250, 800, "centered-master: first stack window right")
+    _AssertRect($a, 2, 0, 0, 250, 800, "centered-master: second stack window left")
+
+    $a = _Layout_Grid($aArea, 5, $g_aTestParams)
+    _AssertRect($a, 0, 0, 0, 333, 400, "grid 5: first cell")
+    _AssertRect($a, 3, 0, 400, 500, 400, "grid 5: incomplete last row is stretched")
+
+    $a = _Layout_Monocle($aArea, 3, $g_aTestParams)
+    _AssertRect($a, 2, 0, 0, 1000, 800, "monocle: every window full size")
+
+    Local $aSplit = _Layout_DefaultParams(0.7, 1)
+    $a = _Layout_Fibonacci($aArea, 2, $aSplit)
+    _AssertRect($a, 0, 0, 0, 700, 800, "fibonacci: first split uses the master ratio")
+
+    _Assert(_Layout_ClampRatio(0.95) = 0.9 And _Layout_ClampRatio(0.01) = 0.1, "ratio is limited to 10..90 %")
+    _Assert(_Layout_ClampMasters(0) = 1 And _Layout_ClampMasters(99) = 10, "master count is limited to 1..10")
+    _Assert(_Layout_Find("master-stack") >= 0 And _Layout_Find("monocle") >= 0, "new layouts are registered")
+EndFunc   ;==>_Test_NewLayouts
+
+Func _Test_LayoutResize()
+    Local $aArea[4] = [0, 0, 1000, 800]
+    Local $aOld[4], $aNew[4], $p
+
+    ; master-stack: master's right edge dragged from 500 to 600 -> ratio 0.6
+    $aOld[0] = 0
+    $aOld[1] = 0
+    $aOld[2] = 500
+    $aOld[3] = 800
+    $aNew[0] = 0
+    $aNew[1] = 0
+    $aNew[2] = 600
+    $aNew[3] = 800
+    $p = _LayoutResize_MasterStack($aArea, 3, $g_aTestParams, 0, $aOld, $aNew)
+    _Assert(Abs($p[$LAYOUT_P_RATIO] - 0.6) < 0.001, "resize master-stack: master edge -> ratio 0.6 (got " & $p[$LAYOUT_P_RATIO] & ")")
+
+    ; master-stack: stack window's left edge dragged to 300 -> ratio 0.3
+    $aOld[0] = 500
+    $aOld[2] = 500
+    $aOld[3] = 400
+    $aNew[0] = 300
+    $aNew[2] = 700
+    $aNew[3] = 400
+    $p = _LayoutResize_MasterStack($aArea, 3, $g_aTestParams, 1, $aOld, $aNew)
+    _Assert(Abs($p[$LAYOUT_P_RATIO] - 0.3) < 0.001, "resize master-stack: stack edge -> ratio 0.3 (got " & $p[$LAYOUT_P_RATIO] & ")")
+
+    ; limits
+    $aNew[0] = 5
+    $aNew[2] = 995
+    $p = _LayoutResize_MasterStack($aArea, 3, $g_aTestParams, 1, $aOld, $aNew)
+    _Assert(Abs($p[$LAYOUT_P_RATIO] - 0.1) < 0.001, "resize master-stack: ratio limited to 10 % (got " & $p[$LAYOUT_P_RATIO] & ")")
+
+    ; fibonacci, 3 windows: window 1 (top right, 500..1000 x 0..400) bottom edge
+    ; dragged to 600 -> split 1 ratio 0.75; window 2 left edge to 400 -> split 0 = 0.4
+    $aOld[0] = 500
+    $aOld[1] = 0
+    $aOld[2] = 500
+    $aOld[3] = 400
+    $aNew[0] = 500
+    $aNew[1] = 0
+    $aNew[2] = 500
+    $aNew[3] = 600
+    $p = _LayoutResize_Fibonacci($aArea, 3, $g_aTestParams, 1, $aOld, $aNew)
+    _Assert(Abs(_Layout_GetSplitRatio($p, 1) - 0.75) < 0.001, "resize fibonacci: bottom edge -> split 1 = 0.75 (got " & _Layout_GetSplitRatio($p, 1) & ")")
+    _Assert(Abs(_Layout_GetSplitRatio($p, 0) - 0.5) < 0.001, "resize fibonacci: other splits unchanged")
+    $aOld[1] = 400
+    $aNew[0] = 400
+    $aNew[1] = 400
+    $aNew[2] = 600
+    $aNew[3] = 400
+    $p = _LayoutResize_Fibonacci($aArea, 3, $g_aTestParams, 2, $aOld, $aNew)
+    _Assert(Abs(_Layout_GetSplitRatio($p, 0) - 0.4) < 0.001, "resize fibonacci: left edge of window 3 -> split 0 = 0.4 (got " & _Layout_GetSplitRatio($p, 0) & ")")
+
+    ; Gaps are removed before the handler sees the rectangles. The area is the
+    ; usable area (outer gap 5 already removed); the left tile of two with a
+    ; gap of 10 ends at 495 and belongs to the split at 500.
+    Local $aInner[4] = [5, 5, 990, 790]
+    Local $aGapped[4] = [5, 5, 490, 790]
+    Local $aUngapped = _Layout_RemoveGaps($aGapped, $aInner, 10)
+    _Assert($aUngapped[0] = 5 And $aUngapped[2] + $aUngapped[0] = 500, "remove gaps: inner edge moves back by half the gap (got " & _
+            $aUngapped[0] & " + " & $aUngapped[2] & ")")
+EndFunc   ;==>_Test_LayoutResize

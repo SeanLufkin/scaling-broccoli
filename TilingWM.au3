@@ -39,7 +39,7 @@ Opt("GUIOnEventMode", 1)   ; settings window runs in event mode (non-modal)
 #include "lib\Tray.au3"
 
 Global Const $APP_NAME = "TilingWM"
-Global Const $APP_VERSION = "0.5.1"
+Global Const $APP_VERSION = "0.6.0"
 
 _Main()
 
@@ -64,6 +64,7 @@ Func _Main()
     If Not _Model_Init() Then _Main_Fatal("Scripting.Dictionary is not available.")
 
     _Layout_RegisterBuiltins()
+    _Core_InitLayoutParams(True)
     _Core_InitBorders()
     _Core_SelectLayout($g_sLayoutName)
 

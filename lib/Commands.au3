@@ -122,6 +122,37 @@ Func _Cmd_NextLayout($hWnd)
     _Core_Relayout()
 EndFunc   ;==>_Cmd_NextLayout
 
+Func _Cmd_PrevLayout($hWnd)
+    #forceref $hWnd
+    _Core_PrevLayout()
+    _Core_Relayout()
+EndFunc   ;==>_Cmd_PrevLayout
+
+Func _Cmd_GrowMaster($hWnd)
+    #forceref $hWnd
+    _Core_AdjustRatio($CORE_RATIO_STEP)
+EndFunc   ;==>_Cmd_GrowMaster
+
+Func _Cmd_ShrinkMaster($hWnd)
+    #forceref $hWnd
+    _Core_AdjustRatio(-$CORE_RATIO_STEP)
+EndFunc   ;==>_Cmd_ShrinkMaster
+
+Func _Cmd_IncMasters($hWnd)
+    #forceref $hWnd
+    _Core_AdjustMasters(1)
+EndFunc   ;==>_Cmd_IncMasters
+
+Func _Cmd_DecMasters($hWnd)
+    #forceref $hWnd
+    _Core_AdjustMasters(-1)
+EndFunc   ;==>_Cmd_DecMasters
+
+Func _Cmd_ResetLayout($hWnd)
+    #forceref $hWnd
+    _Core_ResetLayoutParams()
+EndFunc   ;==>_Cmd_ResetLayout
+
 Func _Cmd_Retile($hWnd)
     #forceref $hWnd
     _LogInfo("Manual retile requested.")
@@ -149,10 +180,14 @@ EndFunc   ;==>_Cmd_OpenSettings
 Func _Cmd_ReloadConfig($hWnd)
     #forceref $hWnd
     _LogInfo("Reloading settings.")
+    Local $sOldStartLayout = $g_sLayoutName
     _Commands_UnregisterHotkeys()
     _Config_Load()
     _Commands_RegisterHotkeysAndNotify()
-    _Core_SelectLayout($g_sLayoutName)
+    _Core_InitLayoutParams() ; keeps the user's adjustments unless the defaults changed
+    ; Switch only if the startup layout was changed, so a layout chosen with
+    ; the hotkeys survives saving the settings.
+    If $g_sLayoutName <> $sOldStartLayout Then _Core_SelectLayout($g_sLayoutName)
     _Core_ReapplyRules()
     _Core_FullRescan() ; windows that a changed rule now allows
     _Core_Relayout()

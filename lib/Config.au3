@@ -8,7 +8,7 @@
 ; Sections:
 ;   [General]   Layout, Gap, OuterGap, DebounceMs, DebounceMaxMs,
 ;               RestoreOnExit, Debug, LogFile, ActiveBorderColor,
-;               InactiveBorderColor, BorderWidth
+;               InactiveBorderColor, BorderWidth, MasterRatio, MasterCount
 ;   [Hotkeys]   <Action>=<AutoIt HotKeySet string>
 ;   [Rule.<n>]  Process, Class, Action (float | tile | ignore)
 ;
@@ -31,6 +31,8 @@ Global Const $CFG_DEFAULT_LOGFILE = ""
 Global Const $CFG_DEFAULT_ACTIVEBORDER = "#3B82F6"  ; "" = no coloured border
 Global Const $CFG_DEFAULT_INACTIVEBORDER = ""       ; "" = system default border
 Global Const $CFG_DEFAULT_BORDERWIDTH = 4, $CFG_MIN_BORDERWIDTH = 0, $CFG_MAX_BORDERWIDTH = 30
+Global Const $CFG_DEFAULT_MASTERRATIO = 50, $CFG_MIN_MASTERRATIO = 10, $CFG_MAX_MASTERRATIO = 90 ; percent
+Global Const $CFG_DEFAULT_MASTERCOUNT = 1, $CFG_MIN_MASTERCOUNT = 1, $CFG_MAX_MASTERCOUNT = 10
 
 ; --- Current values ([General]) --------------------------------------------------
 Global $g_sLayoutName = $CFG_DEFAULT_LAYOUT
@@ -47,6 +49,8 @@ Global $g_sInactiveBorderColor = $CFG_DEFAULT_INACTIVEBORDER
 Global $g_iActiveBorderRgb = -1
 Global $g_iInactiveBorderRgb = -1
 Global $g_iBorderWidth = $CFG_DEFAULT_BORDERWIDTH  ; wide frame in px, 0 = thin native border only
+Global $g_iMasterRatioPct = $CFG_DEFAULT_MASTERRATIO ; default share of the main area (%)
+Global $g_iMasterCount = $CFG_DEFAULT_MASTERCOUNT    ; default number of windows in the main area
 
 ; --- [Hotkeys] ----------------------------------------------------------------
 ; [i][0] = action name (resolved to the function _Cmd_<Action>)
@@ -59,7 +63,7 @@ Global $g_iBorderWidth = $CFG_DEFAULT_BORDERWIDTH  ; wide frame in px, 0 = thin 
 ; character can no longer be typed.
 ; Convention of tiling window managers: modifier + arrow moves the focus,
 ; modifier + Shift + arrow moves the window.
-Global Const $CFG_HOTKEY_DEFAULTS[13][3] = [ _
+Global Const $CFG_HOTKEY_DEFAULTS[19][3] = [ _
         ["FocusLeft", "^!{LEFT}", "Focus window to the left"], _
         ["FocusRight", "^!{RIGHT}", "Focus window to the right"], _
         ["FocusUp", "^!{UP}", "Focus window above"], _
@@ -70,6 +74,12 @@ Global Const $CFG_HOTKEY_DEFAULTS[13][3] = [ _
         ["MoveDown", "^!+{DOWN}", "Swap with window below"], _
         ["ToggleFloat", "^!f", "Toggle floating"], _
         ["NextLayout", "^!l", "Next layout"], _
+        ["PrevLayout", "^!+l", "Previous layout"], _
+        ["ShrinkMaster", "^!,", "Smaller main area"], _
+        ["GrowMaster", "^!.", "Larger main area"], _
+        ["DecMasters", "^!+,", "Fewer windows in the main area"], _
+        ["IncMasters", "^!+.", "More windows in the main area"], _
+        ["ResetLayout", "^!{BACKSPACE}", "Reset the layout split"], _
         ["Retile", "^!r", "Rescan and re-tile"], _
         ["DumpState", "^!d", "Write state to the log"], _
         ["Quit", "^!+q", "Quit TilingWM"]]
@@ -113,6 +123,8 @@ Func _Config_Load()
     $g_iActiveBorderRgb = _Config_ColorToRgb($g_sActiveBorderColor)
     $g_iInactiveBorderRgb = _Config_ColorToRgb($g_sInactiveBorderColor)
     $g_iBorderWidth = _Config_ReadInt("General", "BorderWidth", $CFG_DEFAULT_BORDERWIDTH, $CFG_MIN_BORDERWIDTH, $CFG_MAX_BORDERWIDTH)
+    $g_iMasterRatioPct = _Config_ReadInt("General", "MasterRatio", $CFG_DEFAULT_MASTERRATIO, $CFG_MIN_MASTERRATIO, $CFG_MAX_MASTERRATIO)
+    $g_iMasterCount = _Config_ReadInt("General", "MasterCount", $CFG_DEFAULT_MASTERCOUNT, $CFG_MIN_MASTERCOUNT, $CFG_MAX_MASTERCOUNT)
 
     _Config_MigrateHotkeys()
     For $i = 0 To UBound($g_aHotkeys) - 1
@@ -292,7 +304,7 @@ Func _Config_DefaultText()
     $s &= "; =============================================================================" & @CRLF
     $s &= @CRLF
     $s &= "[General]" & @CRLF
-    $s &= "; Layout used at startup. Available in version 1: fibonacci" & @CRLF
+    $s &= "; Layout used at startup: fibonacci, master-stack, wide, centered-master, columns, rows, grid, monocle" & @CRLF
     $s &= "Layout=fibonacci" & @CRLF
     $s &= "; Gap in pixels between two adjacent tiles." & @CRLF
     $s &= "Gap=8" & @CRLF
@@ -315,6 +327,11 @@ Func _Config_DefaultText()
     $s &= "; Thickness in pixels of the frame around the active window (drawn in the gap" & @CRLF
     $s &= "; between windows, so keep it <= Gap). 0 = only the thin Windows 11 border." & @CRLF
     $s &= "BorderWidth=" & $CFG_DEFAULT_BORDERWIDTH & @CRLF
+    $s &= "; Default share of the main area in percent (master-stack, wide, centered-master," & @CRLF
+    $s &= "; first split of fibonacci). Adjustable at runtime with hotkeys or the mouse." & @CRLF
+    $s &= "MasterRatio=" & $CFG_DEFAULT_MASTERRATIO & @CRLF
+    $s &= "; Default number of windows in the main area (master-stack, wide, centered-master)." & @CRLF
+    $s &= "MasterCount=" & $CFG_DEFAULT_MASTERCOUNT & @CRLF
     $s &= @CRLF
     $s &= "[Hotkeys]" & @CRLF
     $s &= "; AutoIt HotKeySet syntax: ^ = Ctrl, ! = Alt, + = Shift, # = Win, e.g. ^!{LEFT}" & @CRLF

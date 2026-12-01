@@ -14,6 +14,14 @@
 Global $g_bRunning = True        ; main loop runs while True
 Global $g_iLayoutIndex = 0       ; index into the layout registry
 
+; Layout parameters (master ratio, master count, Fibonacci splits; see
+; Layouts.au3), one set per layout, so every layout keeps its own split while
+; TilingWM runs. Built from the configured defaults.
+Global $g_aLayoutParams[1]
+Global $g_iParamsDefaultRatioPct = -1 ; defaults the current sets were built from
+Global $g_iParamsDefaultMasters = -1
+Global Const $CORE_RATIO_STEP = 0.05  ; step of GrowMaster / ShrinkMaster
+
 ; --- Debounce state ---------------------------------------------------------------
 Global $g_bLayoutPending = False
 Global $g_hPendingFirst = 0      ; timer of the first event of the current burst
@@ -57,6 +65,96 @@ Func _Core_NextLayout()
     If _Layout_Count() = 0 Then Return
     _Core_SetLayoutIndex(Mod($g_iLayoutIndex + 1, _Layout_Count()))
 EndFunc   ;==>_Core_NextLayout
+
+Func _Core_PrevLayout()
+    If _Layout_Count() = 0 Then Return
+    _Core_SetLayoutIndex(Mod($g_iLayoutIndex - 1 + _Layout_Count(), _Layout_Count()))
+EndFunc   ;==>_Core_PrevLayout
+
+; =============================================================================
+; Layout parameters (issue #4)
+; =============================================================================
+
+; -----------------------------------------------------------------------------
+; Builds one parameter set per layout from the configured defaults. Without
+; $bForce, existing sets (with the user's adjustments) are kept unless the
+; defaults changed (e.g. in the settings window).
+; -----------------------------------------------------------------------------
+Func _Core_InitLayoutParams($bForce = False)
+    Local $iCount = _Layout_Max(1, _Layout_Count())
+    If Not $bForce And $g_iParamsDefaultRatioPct = $g_iMasterRatioPct And $g_iParamsDefaultMasters = $g_iMasterCount _
+            And UBound($g_aLayoutParams) = $iCount Then Return
+    ReDim $g_aLayoutParams[$iCount]
+    For $i = 0 To $iCount - 1
+        $g_aLayoutParams[$i] = _Layout_DefaultParams($g_iMasterRatioPct / 100, $g_iMasterCount)
+    Next
+    $g_iParamsDefaultRatioPct = $g_iMasterRatioPct
+    $g_iParamsDefaultMasters = $g_iMasterCount
+EndFunc   ;==>_Core_InitLayoutParams
+
+Func _Core_CurrentParams()
+    Return $g_aLayoutParams[$g_iLayoutIndex]
+EndFunc   ;==>_Core_CurrentParams
+
+Func _Core_SetCurrentParams($aParams)
+    $g_aLayoutParams[$g_iLayoutIndex] = $aParams
+EndFunc   ;==>_Core_SetCurrentParams
+
+; Text for the log, e.g. "main area 55 %, 1 main window(s)".
+Func _Core_DescribeParams($aParams)
+    Return "main area " & Round($aParams[$LAYOUT_P_RATIO] * 100) & " %, " & $aParams[$LAYOUT_P_MASTERS] & " main window(s)"
+EndFunc   ;==>_Core_DescribeParams
+
+; GrowMaster / ShrinkMaster: changes the share of the main area.
+Func _Core_AdjustRatio($fDelta)
+    Local $aParams = _Core_CurrentParams()
+    $aParams[$LAYOUT_P_RATIO] = _Layout_ClampRatio(Round($aParams[$LAYOUT_P_RATIO] + $fDelta, 3))
+    _Core_SetCurrentParams($aParams)
+    _LogInfo("Layout '" & _Layout_GetName($g_iLayoutIndex) & "': " & _Core_DescribeParams($aParams))
+    _Core_Relayout()
+EndFunc   ;==>_Core_AdjustRatio
+
+; IncMasters / DecMasters: changes the number of windows in the main area.
+Func _Core_AdjustMasters($iDelta)
+    Local $aParams = _Core_CurrentParams()
+    $aParams[$LAYOUT_P_MASTERS] = _Layout_ClampMasters($aParams[$LAYOUT_P_MASTERS] + $iDelta)
+    _Core_SetCurrentParams($aParams)
+    _LogInfo("Layout '" & _Layout_GetName($g_iLayoutIndex) & "': " & _Core_DescribeParams($aParams))
+    _Core_Relayout()
+EndFunc   ;==>_Core_AdjustMasters
+
+; ResetLayout: the current layout gets the default split again.
+Func _Core_ResetLayoutParams()
+    _Core_SetCurrentParams(_Layout_DefaultParams($g_iMasterRatioPct / 100, $g_iMasterCount))
+    _LogInfo("Layout '" & _Layout_GetName($g_iLayoutIndex) & "' reset: " & _Core_DescribeParams(_Core_CurrentParams()))
+    _Core_Relayout()
+EndFunc   ;==>_Core_ResetLayoutParams
+
+; -----------------------------------------------------------------------------
+; After the user resized tiled window $hWnd with the mouse: let the layout turn
+; the new size into new parameters (e.g. a new master ratio). Layouts without
+; a resize handler keep their split; the window then snaps back.
+; -----------------------------------------------------------------------------
+Func _Core_ApplyMouseResize($hWnd)
+    If Not _Layout_IsResizable($g_iLayoutIndex) Then
+        _LogDebug("Resize ended, layout '" & _Layout_GetName($g_iLayoutIndex) & "' is not adjustable, snapping back.")
+        Return
+    EndIf
+    Local $iTile = _Core_FindTileIndex($hWnd)
+    If $iTile < 0 Then Return
+    Local $aNew = _W32_GetExtendedFrameBounds($hWnd)
+    If @error Then $aNew = _W32_GetWindowRect($hWnd)
+    If Not IsArray($aNew) Then Return
+    Local $aOld[4] = [$g_aLastTiles[$iTile][1], $g_aLastTiles[$iTile][2], $g_aLastTiles[$iTile][3], $g_aLastTiles[$iTile][4]]
+    Local $aParams = _Layout_ResizeParams($g_iLayoutIndex, _WorkArea_Get(0), $g_iLastTileCount, $g_iGap, $g_iOuterGap, _
+            _Core_CurrentParams(), $iTile, $aOld, $aNew)
+    If @error Then
+        _LogDebug("Resize could not be applied to the layout (error " & @error & ").")
+        Return
+    EndIf
+    _Core_SetCurrentParams($aParams)
+    _LogInfo("Layout '" & _Layout_GetName($g_iLayoutIndex) & "' adjusted by mouse: " & _Core_DescribeParams($aParams))
+EndFunc   ;==>_Core_ApplyMouseResize
 
 ; True for an empty window handle (0). Must not use HWnd(), which returns 0
 ; for every window that no longer exists (see _Model_Key).
@@ -367,12 +465,12 @@ Func _Core_Relayout()
 
     ; 2. Pure layout calculation.
     Local $aArea = _WorkArea_Get(0)
-    Local $aRects = _Layout_Compute($g_iLayoutIndex, $aArea, $iCount, $g_iGap, $g_iOuterGap)
+    Local $aRects = _Layout_Compute($g_iLayoutIndex, $aArea, $iCount, $g_iGap, $g_iOuterGap, _Core_CurrentParams())
     If @error Then
         _LogError("Layout '" & _Layout_GetName($g_iLayoutIndex) & "' failed (error " & @error & ").")
         If $g_iLayoutIndex = 0 Then Return
         _Core_SetLayoutIndex(0)
-        $aRects = _Layout_Compute($g_iLayoutIndex, $aArea, $iCount, $g_iGap, $g_iOuterGap)
+        $aRects = _Layout_Compute($g_iLayoutIndex, $aArea, $iCount, $g_iGap, $g_iOuterGap, _Core_CurrentParams())
         If @error Then Return
     EndIf
 
@@ -481,12 +579,13 @@ Func _Core_OnDragEnd($hWnd)
     _Model_Set($hWnd, "Dragging", False)
 
     If $bWasDragging Then
-        ; A changed size means the user resized the window -> just snap back.
+        ; A changed size means the user resized the window: adjustable layouts
+        ; take the new size over (issue #4), the others snap back.
         Local $aRect = _W32_GetWindowRect($hWnd)
         Local $bResized = IsArray($aRect) And _
                 (Abs($aRect[2] - _Model_Get($hWnd, "DragStartW", 0)) > 2 Or Abs($aRect[3] - _Model_Get($hWnd, "DragStartH", 0)) > 2)
         If $bResized Then
-            _LogDebug("Resize ended, snapping back: " & _Core_Describe($hWnd))
+            _Core_ApplyMouseResize($hWnd)
         Else
             Local $aCursor = _W32_GetCursorPos()
             If IsArray($aCursor) Then

@@ -45,8 +45,11 @@ summary comment describing what was implemented.
   holds the `_Cmd_<Action>` functions.
 - Hook callbacks, hotkey, tray and settings-window handlers must only push
   into the queues (`EventQueue.au3`); all real work happens in the main loop.
-- New layouts: pure function `_Layout_<Name>($aArea, $iCount)` registered in
-  `_Layout_RegisterBuiltins()` (see README).
+- New layouts: pure function `_Layout_<Name>($aArea, $iCount, $aParams)`
+  registered in `_Layout_RegisterBuiltins()`, optionally with a pure resize
+  handler `_LayoutResize_<Name>(...)` that turns a mouse resize into new
+  parameters (see README). Layout parameters live per layout in Core
+  (`$g_aLayoutParams`).
 - New hotkey actions: add a row to `$CFG_HOTKEY_DEFAULTS` (`Config.au3`) and
   a `_Cmd_<Action>` function; the settings window picks it up automatically.
 - New settings: default/range constants in `Config.au3`, loading in

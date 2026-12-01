@@ -7,10 +7,10 @@ of the primary monitor (the screen without the taskbar). It reacts to windows
 being opened, closed, minimized and restored through Windows hooks (no
 polling), and lets you rearrange windows by mouse (drag & drop) or by hotkey.
 
-Version 1 scope: primary monitor, Fibonacci layout, floating windows (manual
-and by rule), drag & drop and hotkey reordering. The data structures are
-already prepared for multiple monitors, workspaces, more layouts and a drop
-preview.
+Features: eight layouts with adjustable splits, floating windows (manual and
+by rule), drag & drop and hotkey reordering, directional focus, a coloured
+frame around the active window and a settings window. Currently the primary
+monitor is managed (multi-monitor support is planned, see issue #6).
 
 ## Requirements
 
@@ -48,7 +48,13 @@ you want to tile those windows too.
 | `Ctrl+Alt+Shift+Up`    | `MoveUp`    | Swap the active window with the window above                 |
 | `Ctrl+Alt+Shift+Down`  | `MoveDown`  | Swap the active window with the window below                 |
 | `Ctrl+Alt+F`         | `ToggleFloat` | Toggle the active window between tiled and floating             |
-| `Ctrl+Alt+L`         | `NextLayout`  | Switch to the next registered layout                            |
+| `Ctrl+Alt+L`         | `NextLayout`  | Switch to the next layout                                       |
+| `Ctrl+Alt+Shift+L`   | `PrevLayout`  | Switch to the previous layout                                   |
+| `Ctrl+Alt+,`         | `ShrinkMaster`| Make the main area smaller (5 % steps)                          |
+| `Ctrl+Alt+.`         | `GrowMaster`  | Make the main area larger                                       |
+| `Ctrl+Alt+Shift+,`   | `DecMasters`  | Fewer windows in the main area                                  |
+| `Ctrl+Alt+Shift+.`   | `IncMasters`  | More windows in the main area                                   |
+| `Ctrl+Alt+Backspace` | `ResetLayout` | Reset the split of the current layout to the defaults           |
 | `Ctrl+Alt+R`         | `Retile`      | Rescan all windows, retry unmovable ones, re-apply the layout   |
 | `Ctrl+Alt+D`         | `DumpState`   | Write the internal state to the log (debugging)                 |
 | `Ctrl+Alt+Shift+Q`   | `Quit`        | Exit TilingWM (all hooks are removed cleanly)                   |
@@ -81,6 +87,34 @@ If a key combination is already taken by another program, TilingWM cannot
 register it. It then shows a notification at the tray icon (and writes a
 warning to the log); choose a different combination in the settings window.
 
+## Layouts
+
+| Layout | Arrangement | Adjustable |
+|---|---|---|
+| `fibonacci` | Spiral: each window takes the left/top part of the remaining space | every split (mouse); first split also by hotkey |
+| `master-stack` | Main area on the left, the other windows stacked on the right | main area share and window count |
+| `wide` | Main area on top, the other windows side by side below | main area share and window count |
+| `centered-master` | Main area in the middle, the other windows in columns left and right (wide screens) | main area share and window count |
+| `columns` | All windows side by side, equal widths | - |
+| `rows` | All windows on top of each other, equal heights | - |
+| `grid` | All windows in an even grid | - |
+| `monocle` | Every window covers the whole area; the active one is in front | - |
+
+Switch layouts with `Ctrl+Alt+L` / `Ctrl+Alt+Shift+L`; the layout at startup
+is chosen in the settings window (*Layout* tab).
+
+**Adjusting the split** (adjustable layouts):
+
+- **Mouse:** resize a tiled window at the border to its neighbour; the new
+  size becomes the new split, the neighbours adapt. In the other layouts the
+  window snaps back.
+- **Hotkeys:** `Ctrl+Alt+,` / `Ctrl+Alt+.` make the main area smaller / larger,
+  `Ctrl+Alt+Shift+,` / `Ctrl+Alt+Shift+.` change the number of windows in it,
+  `Ctrl+Alt+Backspace` resets the split.
+- The main area share is limited to 10-90 %, the number of main windows to
+  1-10. Every layout keeps its own split while TilingWM runs; after a restart
+  the defaults (`MasterRatio`, `MasterCount`) apply.
+
 ## Mouse
 
 - **Drag & drop:** drag a tiled window by its title bar and release the mouse
@@ -88,8 +122,8 @@ warning to the log); choose a different combination in the settings window.
   position**, not the window position. Released over its own tile or outside
   any tile, the window simply snaps back.
 - While a window is being dragged, the layout never moves it.
-- **Resizing** a tiled window with the mouse snaps it back to its tile
-  (version 1 has no resizable splits).
+- **Resizing** a tiled window with the mouse changes the split in the
+  adjustable layouts (see "Layouts"); in the others it snaps back.
 
 ## Floating windows
 
@@ -178,7 +212,7 @@ afterwards).
 
 ```ini
 [General]
-Layout=fibonacci      ; layout at startup
+Layout=fibonacci      ; layout at startup (see "Layouts")
 Gap=8                 ; pixels between adjacent tiles
 OuterGap=8            ; pixels between tiles and the screen edge
 DebounceMs=120        ; quiet time before a burst of events triggers one re-layout
@@ -189,6 +223,8 @@ LogFile=              ; e.g. TilingWM.log; empty = console only
 ActiveBorderColor=#3B82F6  ; border of the active window; empty = off
 InactiveBorderColor=  ; border of the other managed windows; empty = default
 BorderWidth=4         ; frame around the active window in px; 0 = thin border only
+MasterRatio=50        ; default main area share in % (adjustable layouts)
+MasterCount=1         ; default number of windows in the main area
 ```
 
 (Inline comments are shown here for documentation only. In the real INI file,
@@ -297,37 +333,50 @@ process is per-monitor DPI aware, so all coordinates are physical pixels.
 ## Adding a new layout
 
 1. Write a pure function in `lib/Layouts.au3` with the standard signature. It
-   receives the usable area (outer gap already removed) and the number of
-   windows (always ≥ 1), and returns a `[$iCount][4]` array of touching
-   rectangles. Inner gaps are applied automatically afterwards.
+   receives the usable area (outer gap already removed), the number of
+   windows (always ≥ 1) and the layout parameters (master ratio, master count,
+   Fibonacci splits - ignore them if the layout has nothing to adjust), and
+   returns a `[$iCount][4]` array of touching rectangles. Inner gaps are
+   applied automatically afterwards. Helpers such as `_Layout_StackVertical`,
+   `_Layout_StackHorizontal` and `_Layout_RatioLength` make the pixels add up
+   exactly.
 
    ```autoit
-   ; Monocle: every window covers the whole area.
-   Func _Layout_Monocle($aArea, $iCount)
+   ; Two columns of equal width, filled top to bottom.
+   Func _Layout_TwoColumns($aArea, $iCount, $aParams)
+       #forceref $aParams
        Local $aRects[$iCount][4]
-       For $i = 0 To $iCount - 1
-           _Layout_SetRect($aRects, $i, $aArea[0], $aArea[1], $aArea[2], $aArea[3])
-       Next
+       Local $iLeft = Ceiling($iCount / 2), $iHalf = Int($aArea[2] / 2)
+       _Layout_StackVertical($aRects, 0, $iLeft, $aArea[0], $aArea[1], $iHalf, $aArea[3])
+       If $iCount > $iLeft Then _Layout_StackVertical($aRects, $iLeft, $iCount - $iLeft, _
+               $aArea[0] + $iHalf, $aArea[1], $aArea[2] - $iHalf, $aArea[3])
        Return $aRects
    EndFunc
    ```
 
+   (With one window, that window takes the left column only; a real layout
+   would handle that case.)
+
 2. Register it in `_Layout_RegisterBuiltins()`:
 
    ```autoit
-   _Layout_Register("monocle", "_Layout_Monocle")
+   _Layout_Register("two-columns", "_Layout_TwoColumns")
    ```
 
-3. Done. Select it with `Layout=monocle` in `[General]`, or cycle to it with
-   `Ctrl+Alt+L`. The core never needs to change: layouts are resolved by
-   name and called via `Call()`.
+3. Optional: to make the layout adjustable by resizing windows with the
+   mouse, write a pure handler
+   `_LayoutResize_<Name>($aArea, $iCount, $aParams, $iIndex, $aOld, $aNew)`
+   that returns the new parameters, and pass its name as the third argument
+   of `_Layout_Register`. See `_LayoutResize_MasterStack` for an example.
 
-Optionally add a test for the new function to `tests/Tests.au3`.
+4. Done. Select it with `Layout=two-columns` in `[General]` (or in the
+   settings window), or cycle to it with `Ctrl+Alt+L`. The core never needs
+   to change: layouts are resolved by name and called via `Call()`.
 
-## Not part of version 1
+Add a test for the new function to `tests/Tests.au3`.
 
-Multiple monitors, virtual workspaces, a drop preview while dragging, and
-layouts other than Fibonacci. The model
-already contains `Monitor` and `Workspace` fields, `_WorkArea_Get()` takes a
-monitor index, and the last computed tiles are kept in `$g_aLastTiles` for a
-future preview.
+## Not implemented yet
+
+Multiple monitors (issue #6) and a drop preview while dragging. Virtual
+desktops are not implemented by TilingWM: the virtual desktops of Windows 11
+are used (windows on other desktops are hidden by Windows and get no tile).

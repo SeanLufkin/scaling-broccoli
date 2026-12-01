@@ -3,8 +3,9 @@
 ; SettingsGui.au3
 ; Settings window: shows and edits everything from TilingWM.ini.
 ;
-;   General  - layout, gaps, debounce timing, restore on exit, logging,
+;   General  - gaps, debounce timing, restore on exit, logging,
 ;              border colours of the active / other windows
+;   Layout   - layout at startup, default main area share and window count
 ;   Hotkeys  - key combination per action
 ;   Rules    - list of float / tile / ignore rules (order matters)
 ;
@@ -47,6 +48,7 @@ Global $g_idSetRestoreOnExit = 0, $g_idSetDebug = 0, $g_idSetLogFile = 0
 Global $g_idSetActiveColor = 0, $g_idSetActivePreview = 0, $g_idSetActivePick = 0
 Global $g_idSetInactiveColor = 0, $g_idSetInactivePreview = 0, $g_idSetInactivePick = 0
 Global $g_idSetBorderWidth = 0
+Global $g_idSetMasterRatio = 0, $g_idSetMasterCount = 0
 
 ; Hotkeys tab: one input per entry of $g_aHotkeys
 Global $g_aSetHotkeyInputs[1]
@@ -68,27 +70,28 @@ Func _Settings_Open()
     EndIf
 
     $g_fSettingsScale = _Settings_GetDpiScale()
-    $g_hSettingsGui = GUICreate("TilingWM Settings", __Settings_Px(500), __Settings_Px(554))
+    $g_hSettingsGui = GUICreate("TilingWM Settings", __Settings_Px(500), __Settings_Px(640))
     GUISetOnEvent($GUI_EVENT_CLOSE, "_Settings_OnCancel", $g_hSettingsGui)
 
-    GUICtrlCreateTab(__Settings_Px(8), __Settings_Px(8), __Settings_Px(484), __Settings_Px(476))
+    GUICtrlCreateTab(__Settings_Px(8), __Settings_Px(8), __Settings_Px(484), __Settings_Px(562))
     _Settings_CreateGeneralTab()
+    _Settings_CreateLayoutTab()
     _Settings_CreateHotkeysTab()
     _Settings_CreateRulesTab()
     GUICtrlCreateTabItem("") ; end of tab definitions
 
-    $g_idSetStatus = GUICtrlCreateLabel("", __Settings_Px(8), __Settings_Px(490), __Settings_Px(484), __Settings_Px(20))
+    $g_idSetStatus = GUICtrlCreateLabel("", __Settings_Px(8), __Settings_Px(576), __Settings_Px(484), __Settings_Px(20))
 
-    Local $idOpenIni = GUICtrlCreateButton("Open INI file", __Settings_Px(8), __Settings_Px(516), __Settings_Px(100), __Settings_Px(28))
+    Local $idOpenIni = GUICtrlCreateButton("Open INI file", __Settings_Px(8), __Settings_Px(602), __Settings_Px(100), __Settings_Px(28))
     GUICtrlSetOnEvent($idOpenIni, "_Settings_OnOpenIni")
     GUICtrlSetTip($idOpenIni, "Open TilingWM.ini in the default text editor")
-    Local $idDefaults = GUICtrlCreateButton("Defaults", __Settings_Px(116), __Settings_Px(516), __Settings_Px(80), __Settings_Px(28))
+    Local $idDefaults = GUICtrlCreateButton("Defaults", __Settings_Px(116), __Settings_Px(602), __Settings_Px(80), __Settings_Px(28))
     GUICtrlSetOnEvent($idDefaults, "_Settings_OnDefaults")
-    GUICtrlSetTip($idDefaults, "Reset General and Hotkeys to their default values (rules stay unchanged)")
-    Local $idSave = GUICtrlCreateButton("Save", __Settings_Px(330), __Settings_Px(516), __Settings_Px(78), __Settings_Px(28))
+    GUICtrlSetTip($idDefaults, "Reset General, Layout and Hotkeys to their default values (rules stay unchanged)")
+    Local $idSave = GUICtrlCreateButton("Save", __Settings_Px(330), __Settings_Px(602), __Settings_Px(78), __Settings_Px(28))
     GUICtrlSetOnEvent($idSave, "_Settings_OnSave")
     GUICtrlSetState($idSave, $GUI_DEFBUTTON)
-    Local $idCancel = GUICtrlCreateButton("Cancel", __Settings_Px(414), __Settings_Px(516), __Settings_Px(78), __Settings_Px(28))
+    Local $idCancel = GUICtrlCreateButton("Cancel", __Settings_Px(414), __Settings_Px(602), __Settings_Px(78), __Settings_Px(28))
     GUICtrlSetOnEvent($idCancel, "_Settings_OnCancel")
 
     _Settings_LoadCurrentValues()
@@ -114,35 +117,54 @@ Func _Settings_CreateGeneralTab()
     GUICtrlCreateTabItem("General")
     Local $iLabelX = __Settings_Px(24), $iFieldX = __Settings_Px(220)
 
-    GUICtrlCreateLabel("Layout:", $iLabelX, __Settings_Px(52), __Settings_Px(190), __Settings_Px(20))
-    $g_idSetLayout = GUICtrlCreateCombo("", $iFieldX, __Settings_Px(48), __Settings_Px(160), __Settings_Px(200), BitOR($SET_CBS_DROPDOWNLIST, $SET_WS_VSCROLL))
-
-    $g_idSetGap = _Settings_CreateNumber("Gap between windows (px):", __Settings_Px(88), $CFG_MIN_GAP, $CFG_MAX_GAP)
-    $g_idSetOuterGap = _Settings_CreateNumber("Gap to the screen edge (px):", __Settings_Px(122), $CFG_MIN_OUTERGAP, $CFG_MAX_OUTERGAP)
-    $g_idSetDebounce = _Settings_CreateNumber("Re-layout delay (ms):", __Settings_Px(156), $CFG_MIN_DEBOUNCE, $CFG_MAX_DEBOUNCE)
+    $g_idSetGap = _Settings_CreateNumber("Gap between windows (px):", __Settings_Px(48), $CFG_MIN_GAP, $CFG_MAX_GAP)
+    $g_idSetOuterGap = _Settings_CreateNumber("Gap to the screen edge (px):", __Settings_Px(82), $CFG_MIN_OUTERGAP, $CFG_MAX_OUTERGAP)
+    $g_idSetDebounce = _Settings_CreateNumber("Re-layout delay (ms):", __Settings_Px(116), $CFG_MIN_DEBOUNCE, $CFG_MAX_DEBOUNCE)
     GUICtrlSetTip($g_idSetDebounce, "Quiet time before several window events are merged into one re-layout")
-    $g_idSetDebounceMax = _Settings_CreateNumber("Maximum re-layout delay (ms):", __Settings_Px(190), $CFG_MIN_DEBOUNCEMAX, $CFG_MAX_DEBOUNCEMAX)
+    $g_idSetDebounceMax = _Settings_CreateNumber("Maximum re-layout delay (ms):", __Settings_Px(150), $CFG_MIN_DEBOUNCEMAX, $CFG_MAX_DEBOUNCEMAX)
     GUICtrlSetTip($g_idSetDebounceMax, "Upper limit for the delay while events keep arriving")
 
     $g_idSetRestoreOnExit = GUICtrlCreateCheckbox("Move tiled windows back to their original position on exit", _
-            $iLabelX, __Settings_Px(230), __Settings_Px(440), __Settings_Px(20))
-    $g_idSetDebug = GUICtrlCreateCheckbox("Debug logging (detailed messages)", $iLabelX, __Settings_Px(258), __Settings_Px(440), __Settings_Px(20))
+            $iLabelX, __Settings_Px(190), __Settings_Px(440), __Settings_Px(20))
+    $g_idSetDebug = GUICtrlCreateCheckbox("Debug logging (detailed messages)", $iLabelX, __Settings_Px(218), __Settings_Px(440), __Settings_Px(20))
 
-    GUICtrlCreateLabel("Log file:", $iLabelX, __Settings_Px(296), __Settings_Px(190), __Settings_Px(20))
-    $g_idSetLogFile = GUICtrlCreateInput("", $iFieldX, __Settings_Px(292), __Settings_Px(240), __Settings_Px(22))
+    GUICtrlCreateLabel("Log file:", $iLabelX, __Settings_Px(256), __Settings_Px(190), __Settings_Px(20))
+    $g_idSetLogFile = GUICtrlCreateInput("", $iFieldX, __Settings_Px(252), __Settings_Px(240), __Settings_Px(22))
     GUICtrlCreateLabel("Relative to the program folder, e.g. TilingWM.log. Empty = no log file.", _
-            $iLabelX, __Settings_Px(322), __Settings_Px(440), __Settings_Px(20))
+            $iLabelX, __Settings_Px(282), __Settings_Px(440), __Settings_Px(20))
 
     ; Border colours (issue #2)
-    _Settings_CreateColorRow("Active window border:", __Settings_Px(356), $g_idSetActiveColor, $g_idSetActivePreview, $g_idSetActivePick)
+    _Settings_CreateColorRow("Active window border:", __Settings_Px(316), $g_idSetActiveColor, $g_idSetActivePreview, $g_idSetActivePick)
     GUICtrlSetTip($g_idSetActiveColor, "Colour of the border around the active window, e.g. #3B82F6. Empty = off.")
-    _Settings_CreateColorRow("Other windows border:", __Settings_Px(390), $g_idSetInactiveColor, $g_idSetInactivePreview, $g_idSetInactivePick)
+    _Settings_CreateColorRow("Other windows border:", __Settings_Px(350), $g_idSetInactiveColor, $g_idSetInactivePreview, $g_idSetInactivePick)
     GUICtrlSetTip($g_idSetInactiveColor, "Border colour of the other managed windows (thin Windows 11 border). Empty = Windows default.")
-    $g_idSetBorderWidth = _Settings_CreateNumber("Active border width (px):", __Settings_Px(424), $CFG_MIN_BORDERWIDTH, $CFG_MAX_BORDERWIDTH)
+    $g_idSetBorderWidth = _Settings_CreateNumber("Active border width (px):", __Settings_Px(384), $CFG_MIN_BORDERWIDTH, $CFG_MAX_BORDERWIDTH)
     GUICtrlSetTip($g_idSetBorderWidth, "Frame drawn in the gap around the active window; keep it <= the gap. 0 = only the thin Windows 11 border.")
     GUICtrlCreateLabel("Colours as #RRGGBB. Empty: active = no border, other = Windows default.", _
-            $iLabelX, __Settings_Px(454), __Settings_Px(450), __Settings_Px(20))
+            $iLabelX, __Settings_Px(414), __Settings_Px(450), __Settings_Px(20))
 EndFunc   ;==>_Settings_CreateGeneralTab
+
+; Layout tab (issue #4): layout at startup and the default split parameters.
+Func _Settings_CreateLayoutTab()
+    GUICtrlCreateTabItem("Layout")
+    Local $iLabelX = __Settings_Px(24), $iFieldX = __Settings_Px(220)
+
+    GUICtrlCreateLabel("Layout at startup:", $iLabelX, __Settings_Px(52), __Settings_Px(190), __Settings_Px(20))
+    $g_idSetLayout = GUICtrlCreateCombo("", $iFieldX, __Settings_Px(48), __Settings_Px(160), __Settings_Px(220), BitOR($SET_CBS_DROPDOWNLIST, $SET_WS_VSCROLL))
+    $g_idSetMasterRatio = _Settings_CreateNumber("Main area share (%):", __Settings_Px(88), $CFG_MIN_MASTERRATIO, $CFG_MAX_MASTERRATIO)
+    GUICtrlSetTip($g_idSetMasterRatio, "Share of the main area in master-stack, wide and centered-master, and of the first split in fibonacci")
+    $g_idSetMasterCount = _Settings_CreateNumber("Windows in the main area:", __Settings_Px(122), $CFG_MIN_MASTERCOUNT, $CFG_MAX_MASTERCOUNT)
+    GUICtrlSetTip($g_idSetMasterCount, "Number of windows in the main area of master-stack, wide and centered-master")
+
+    GUICtrlCreateLabel( _
+            "Layouts: fibonacci, master-stack (main area left), wide (main area on top), centered-master " & _
+            "(main area in the middle), columns, rows, grid, monocle (every window full size)." & @CRLF & @CRLF & _
+            "While TilingWM runs, the split can be changed with the default hotkeys Ctrl+Alt+, and Ctrl+Alt+. " & _
+            "(smaller / larger main area), Ctrl+Alt+Shift+, and Ctrl+Alt+Shift+. (fewer / more windows in the main " & _
+            "area) and Ctrl+Alt+Backspace (reset), or by resizing a window with the mouse (fibonacci, master-stack, " & _
+            "wide, centered-master). The values here are the defaults used at startup and by reset.", _
+            $iLabelX, __Settings_Px(166), __Settings_Px(450), __Settings_Px(170))
+EndFunc   ;==>_Settings_CreateLayoutTab
 
 ; Label + colour input + preview + "Pick..." button (IDs returned via ByRef).
 Func _Settings_CreateColorRow($sLabel, $iY, ByRef $idInput, ByRef $idPreview, ByRef $idPick)
@@ -171,7 +193,7 @@ Func _Settings_CreateHotkeysTab()
     ReDim $g_aSetHotkeyInputs[$iHotkeyCount]
     Local $iY
     For $i = 0 To UBound($g_aHotkeys) - 1
-        $iY = __Settings_Px(90 + $i * 29)
+        $iY = __Settings_Px(90 + $i * 25)
         GUICtrlCreateLabel($g_aHotkeys[$i][2] & ":", __Settings_Px(24), $iY + __Settings_Px(4), __Settings_Px(220), __Settings_Px(20))
         $g_aSetHotkeyInputs[$i] = GUICtrlCreateInput("", __Settings_Px(250), $iY, __Settings_Px(200), __Settings_Px(22))
     Next
@@ -227,6 +249,8 @@ Func _Settings_LoadCurrentValues()
     Local $sCurrent = _Layout_GetName($g_iLayoutIndex)
     If _Layout_Find($g_sLayoutName) >= 0 Then $sCurrent = $g_sLayoutName
     _Settings_SetComboItems($g_idSetLayout, $g_sSetLayoutItems, $sCurrent)
+    GUICtrlSetData($g_idSetMasterRatio, $g_iMasterRatioPct)
+    GUICtrlSetData($g_idSetMasterCount, $g_iMasterCount)
 
     _Settings_SetGeneral($g_iGap, $g_iOuterGap, $g_iDebounceMs, $g_iDebounceMaxMs, $g_bRestoreOnExit, $g_bDebug, $g_sLogFileSetting, _
             $g_sActiveBorderColor, $g_sInactiveBorderColor, $g_iBorderWidth)
@@ -409,13 +433,15 @@ EndFunc   ;==>_Settings_MoveRule
 
 Func _Settings_OnDefaults()
     _Settings_SetComboItems($g_idSetLayout, $g_sSetLayoutItems, $CFG_DEFAULT_LAYOUT)
+    GUICtrlSetData($g_idSetMasterRatio, $CFG_DEFAULT_MASTERRATIO)
+    GUICtrlSetData($g_idSetMasterCount, $CFG_DEFAULT_MASTERCOUNT)
     _Settings_SetGeneral($CFG_DEFAULT_GAP, $CFG_DEFAULT_OUTERGAP, $CFG_DEFAULT_DEBOUNCE, $CFG_DEFAULT_DEBOUNCEMAX, _
             $CFG_DEFAULT_RESTOREONEXIT = 1, $CFG_DEFAULT_DEBUG = 1, $CFG_DEFAULT_LOGFILE, _
             $CFG_DEFAULT_ACTIVEBORDER, $CFG_DEFAULT_INACTIVEBORDER, $CFG_DEFAULT_BORDERWIDTH)
     For $i = 0 To UBound($CFG_HOTKEY_DEFAULTS) - 1
         GUICtrlSetData($g_aSetHotkeyInputs[$i], $CFG_HOTKEY_DEFAULTS[$i][1])
     Next
-    _Settings_SetStatus("Defaults loaded for General and Hotkeys (rules unchanged). Click Save to apply.", $SET_INFO_COLOR)
+    _Settings_SetStatus("Defaults loaded for General, Layout and Hotkeys (rules unchanged). Click Save to apply.", $SET_INFO_COLOR)
 EndFunc   ;==>_Settings_OnDefaults
 
 ; A colour field was edited (fires on Enter or when the field loses focus).
@@ -459,6 +485,8 @@ Func _Settings_OnSave()
     $sError &= _Settings_CheckNumber($g_idSetDebounce, "Re-layout delay", $CFG_MIN_DEBOUNCE, $CFG_MAX_DEBOUNCE)
     $sError &= _Settings_CheckNumber($g_idSetDebounceMax, "Maximum re-layout delay", $CFG_MIN_DEBOUNCEMAX, $CFG_MAX_DEBOUNCEMAX)
     $sError &= _Settings_CheckNumber($g_idSetBorderWidth, "Active border width", $CFG_MIN_BORDERWIDTH, $CFG_MAX_BORDERWIDTH)
+    $sError &= _Settings_CheckNumber($g_idSetMasterRatio, "Main area share", $CFG_MIN_MASTERRATIO, $CFG_MAX_MASTERRATIO)
+    $sError &= _Settings_CheckNumber($g_idSetMasterCount, "Windows in the main area", $CFG_MIN_MASTERCOUNT, $CFG_MAX_MASTERCOUNT)
     Local $sActiveColor = _Config_NormalizeColor(GUICtrlRead($g_idSetActiveColor))
     If @error Then $sError &= "Active window border must be a colour like #3B82F6 or empty. "
     Local $sInactiveColor = _Config_NormalizeColor(GUICtrlRead($g_idSetInactiveColor))
@@ -496,6 +524,8 @@ Func _Settings_OnSave()
     $oGeneral.Item("ActiveBorderColor") = $sActiveColor
     $oGeneral.Item("InactiveBorderColor") = $sInactiveColor
     $oGeneral.Item("BorderWidth") = Int(GUICtrlRead($g_idSetBorderWidth))
+    $oGeneral.Item("MasterRatio") = Int(GUICtrlRead($g_idSetMasterRatio))
+    $oGeneral.Item("MasterCount") = Int(GUICtrlRead($g_idSetMasterCount))
 
     If Not _Config_Save($oGeneral, $aHotkeys, $g_aSetRules, $g_iSetRuleCount) Then
         _Settings_SetStatus("Could not write " & $g_sConfigFile & " (file read-only?).", $SET_ERROR_COLOR)
