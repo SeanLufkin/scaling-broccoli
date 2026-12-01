@@ -7,7 +7,8 @@
 ;
 ; Sections:
 ;   [General]   Layout, Gap, OuterGap, DebounceMs, DebounceMaxMs,
-;               RestoreOnExit, Debug, LogFile
+;               RestoreOnExit, Debug, LogFile, ActiveBorderColor,
+;               InactiveBorderColor
 ;   [Hotkeys]   <Action>=<AutoIt HotKeySet string>
 ;   [Rule.<n>]  Process, Class, Action (float | tile | ignore)
 ;
@@ -27,6 +28,8 @@ Global Const $CFG_DEFAULT_DEBOUNCEMAX = 500, $CFG_MIN_DEBOUNCEMAX = 0, $CFG_MAX_
 Global Const $CFG_DEFAULT_RESTOREONEXIT = 0
 Global Const $CFG_DEFAULT_DEBUG = 0
 Global Const $CFG_DEFAULT_LOGFILE = ""
+Global Const $CFG_DEFAULT_ACTIVEBORDER = "#3B82F6"  ; "" = no coloured border
+Global Const $CFG_DEFAULT_INACTIVEBORDER = ""       ; "" = system default border
 
 ; --- Current values ([General]) --------------------------------------------------
 Global $g_sLayoutName = $CFG_DEFAULT_LAYOUT
@@ -36,6 +39,12 @@ Global $g_iDebounceMs = $CFG_DEFAULT_DEBOUNCE
 Global $g_iDebounceMaxMs = $CFG_DEFAULT_DEBOUNCEMAX
 Global $g_bRestoreOnExit = False
 Global $g_sLogFileSetting = ""   ; LogFile as written in the INI (before path resolution)
+; Border colours: text as in the INI ("#RRGGBB" or "") and the RGB value
+; (0xRRGGBB, -1 = not set).
+Global $g_sActiveBorderColor = $CFG_DEFAULT_ACTIVEBORDER
+Global $g_sInactiveBorderColor = $CFG_DEFAULT_INACTIVEBORDER
+Global $g_iActiveBorderRgb = -1
+Global $g_iInactiveBorderRgb = -1
 
 ; --- [Hotkeys] ----------------------------------------------------------------
 ; [i][0] = action name (resolved to the function _Cmd_<Action>)
@@ -78,6 +87,10 @@ Func _Config_Load()
     $g_iDebounceMs = _Config_ReadInt("General", "DebounceMs", $CFG_DEFAULT_DEBOUNCE, $CFG_MIN_DEBOUNCE, $CFG_MAX_DEBOUNCE)
     $g_iDebounceMaxMs = _Config_ReadInt("General", "DebounceMaxMs", $CFG_DEFAULT_DEBOUNCEMAX, $CFG_MIN_DEBOUNCEMAX, $CFG_MAX_DEBOUNCEMAX)
     $g_bRestoreOnExit = _Config_ReadInt("General", "RestoreOnExit", $CFG_DEFAULT_RESTOREONEXIT, 0, 1) = 1
+    $g_sActiveBorderColor = _Config_ReadColor("ActiveBorderColor", $CFG_DEFAULT_ACTIVEBORDER)
+    $g_sInactiveBorderColor = _Config_ReadColor("InactiveBorderColor", $CFG_DEFAULT_INACTIVEBORDER)
+    $g_iActiveBorderRgb = _Config_ColorToRgb($g_sActiveBorderColor)
+    $g_iInactiveBorderRgb = _Config_ColorToRgb($g_sInactiveBorderColor)
 
     For $i = 0 To UBound($g_aHotkeys) - 1
         $g_aHotkeys[$i][1] = StringStripWS(IniRead($g_sConfigFile, "Hotkeys", $g_aHotkeys[$i][0], $CFG_HOTKEY_DEFAULTS[$i][1]), 3)
@@ -126,6 +139,36 @@ Func _Config_LoadRules()
         EndIf
     Next
 EndFunc   ;==>_Config_LoadRules
+
+; -----------------------------------------------------------------------------
+; Normalises a colour value to "#RRGGBB". Accepts "#RRGGBB", "RRGGBB" and
+; "0xRRGGBB" (case-insensitive). "" stays "" (= not set). Sets @error for
+; invalid values. Pure function.
+; -----------------------------------------------------------------------------
+Func _Config_NormalizeColor($sValue)
+    $sValue = StringStripWS($sValue, 8)
+    If $sValue = "" Then Return ""
+    Local $aMatch = StringRegExp($sValue, "(?i)^(?:#|0x)?([0-9a-f]{6})$", 1)
+    If @error Then Return SetError(1, 0, "")
+    Return "#" & StringUpper($aMatch[0])
+EndFunc   ;==>_Config_NormalizeColor
+
+; "#RRGGBB" -> 0xRRGGBB, "" -> -1. Pure function.
+Func _Config_ColorToRgb($sColor)
+    If $sColor = "" Then Return -1
+    Return Dec(StringTrimLeft($sColor, 1))
+EndFunc   ;==>_Config_ColorToRgb
+
+; Reads a colour from [General]; invalid values fall back to the default.
+Func _Config_ReadColor($sKey, $sDefault)
+    Local $sValue = IniRead($g_sConfigFile, "General", $sKey, $sDefault)
+    Local $sColor = _Config_NormalizeColor($sValue)
+    If @error Then
+        _LogWarn("Config [General] " & $sKey & "='" & $sValue & "' is not a colour (#RRGGBB), using '" & $sDefault & "'")
+        Return $sDefault
+    EndIf
+    Return $sColor
+EndFunc   ;==>_Config_ReadColor
 
 ; -----------------------------------------------------------------------------
 ; Checks a text value for an integer in [$iMin..$iMax] (used by the settings
@@ -218,6 +261,10 @@ Func _Config_DefaultText()
     $s &= "Debug=0" & @CRLF
     $s &= "; Log file (relative to the script directory). Empty = console output only." & @CRLF
     $s &= "LogFile=" & @CRLF
+    $s &= "; Coloured border around the active window (Windows 11), as #RRGGBB. Empty = off." & @CRLF
+    $s &= "ActiveBorderColor=" & $CFG_DEFAULT_ACTIVEBORDER & @CRLF
+    $s &= "; Border colour of the other managed windows, as #RRGGBB. Empty = Windows default." & @CRLF
+    $s &= "InactiveBorderColor=" & $CFG_DEFAULT_INACTIVEBORDER & @CRLF
     $s &= @CRLF
     $s &= "[Hotkeys]" & @CRLF
     $s &= "; AutoIt HotKeySet syntax: ^ = Ctrl, ! = Alt, + = Shift, # = Win, e.g. ^!{LEFT}" & @CRLF

@@ -15,6 +15,7 @@ Opt("MustDeclareVars", 1)
 #include "..\lib\Filter.au3"
 #include "..\lib\Layouts.au3"
 #include "..\lib\Config.au3"
+#include "..\lib\Apply.au3"
 
 Global $g_iPassed = 0, $g_iFailed = 0
 Global $g_sFailures = ""   ; names of failed tests, shown in the message box
@@ -27,6 +28,7 @@ _Test_Rules()
 _Test_Filter()
 _Test_Queue()
 _Test_Config()
+_Test_Colors()
 
 Global $sSummary = $g_iPassed & " passed, " & $g_iFailed & " failed"
 ConsoleWrite($sSummary & @CRLF)
@@ -184,3 +186,18 @@ Func _Test_Config()
     _Assert(Not _Config_IsValidInt("", 0, 200), "empty is not a number")
     _Assert(UBound($g_aHotkeys) = UBound($CFG_HOTKEY_DEFAULTS), "hotkey table matches defaults")
 EndFunc   ;==>_Test_Config
+
+Func _Test_Colors()
+    _Assert(_Config_NormalizeColor("#3b82f6") = "#3B82F6", "colour with # is normalised")
+    _Assert(_Config_NormalizeColor("3B82F6") = "#3B82F6", "colour without # is accepted")
+    _Assert(_Config_NormalizeColor("0x3B82F6") = "#3B82F6", "colour with 0x is accepted")
+    _Assert(_Config_NormalizeColor(" ") = "" And Not @error, "empty colour means not set")
+    _Config_NormalizeColor("#12345")
+    _Assert(@error <> 0, "too short colour is rejected")
+    _Config_NormalizeColor("blue")
+    _Assert(@error <> 0, "colour name is rejected")
+    _Assert(_Config_ColorToRgb("#3B82F6") = 0x3B82F6, "colour to RGB value")
+    _Assert(_Config_ColorToRgb("") = -1, "empty colour to -1")
+    Local $iRef = _Apply_RgbToColorRef(0x112233)
+    _Assert($iRef = 0x332211, "RGB to COLORREF swaps red and blue (got 0x" & Hex($iRef, 6) & ")")
+EndFunc   ;==>_Test_Colors

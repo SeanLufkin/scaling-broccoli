@@ -3,7 +3,8 @@
 ; SettingsGui.au3
 ; Settings window: shows and edits everything from TilingWM.ini.
 ;
-;   General  - layout, gaps, debounce timing, restore on exit, logging
+;   General  - layout, gaps, debounce timing, restore on exit, logging,
+;              border colours of the active / other windows
 ;   Hotkeys  - key combination per action
 ;   Rules    - list of float / tile / ignore rules (order matters)
 ;
@@ -17,6 +18,7 @@
 ; =============================================================================
 
 #include <GUIConstantsEx.au3>
+#include <Misc.au3> ; _ChooseColor
 
 ; --- Win32 / control constants (literal values to avoid extra includes) -------------
 Global Const $SET_ES_NUMBER = 0x2000
@@ -28,6 +30,7 @@ Global Const $SET_LVM_GETNEXTITEM = 0x100C
 Global Const $SET_LVNI_SELECTED = 0x0002
 Global Const $SET_ERROR_COLOR = 0xC00000
 Global Const $SET_INFO_COLOR = 0x006000
+Global Const $SET_SS_SUNKEN = 0x1000
 
 ; --- State --------------------------------------------------------------------------
 Global $g_hSettingsGui = 0
@@ -40,6 +43,9 @@ Global $g_sSetLayoutItems = ""     ; "|"-separated layout names for the combo bo
 Global $g_idSetLayout = 0, $g_idSetGap = 0, $g_idSetOuterGap = 0
 Global $g_idSetDebounce = 0, $g_idSetDebounceMax = 0
 Global $g_idSetRestoreOnExit = 0, $g_idSetDebug = 0, $g_idSetLogFile = 0
+; Border colours: input field, preview label, "Pick..." button
+Global $g_idSetActiveColor = 0, $g_idSetActivePreview = 0, $g_idSetActivePick = 0
+Global $g_idSetInactiveColor = 0, $g_idSetInactivePreview = 0, $g_idSetInactivePick = 0
 
 ; Hotkeys tab: one input per entry of $g_aHotkeys
 Global $g_aSetHotkeyInputs[1]
@@ -61,27 +67,27 @@ Func _Settings_Open()
     EndIf
 
     $g_fSettingsScale = _Settings_GetDpiScale()
-    $g_hSettingsGui = GUICreate("TilingWM Settings", __Settings_Px(500), __Settings_Px(450))
+    $g_hSettingsGui = GUICreate("TilingWM Settings", __Settings_Px(500), __Settings_Px(520))
     GUISetOnEvent($GUI_EVENT_CLOSE, "_Settings_OnCancel", $g_hSettingsGui)
 
-    GUICtrlCreateTab(__Settings_Px(8), __Settings_Px(8), __Settings_Px(484), __Settings_Px(372))
+    GUICtrlCreateTab(__Settings_Px(8), __Settings_Px(8), __Settings_Px(484), __Settings_Px(442))
     _Settings_CreateGeneralTab()
     _Settings_CreateHotkeysTab()
     _Settings_CreateRulesTab()
     GUICtrlCreateTabItem("") ; end of tab definitions
 
-    $g_idSetStatus = GUICtrlCreateLabel("", __Settings_Px(8), __Settings_Px(386), __Settings_Px(484), __Settings_Px(20))
+    $g_idSetStatus = GUICtrlCreateLabel("", __Settings_Px(8), __Settings_Px(456), __Settings_Px(484), __Settings_Px(20))
 
-    Local $idOpenIni = GUICtrlCreateButton("Open INI file", __Settings_Px(8), __Settings_Px(412), __Settings_Px(100), __Settings_Px(28))
+    Local $idOpenIni = GUICtrlCreateButton("Open INI file", __Settings_Px(8), __Settings_Px(482), __Settings_Px(100), __Settings_Px(28))
     GUICtrlSetOnEvent($idOpenIni, "_Settings_OnOpenIni")
     GUICtrlSetTip($idOpenIni, "Open TilingWM.ini in the default text editor")
-    Local $idDefaults = GUICtrlCreateButton("Defaults", __Settings_Px(116), __Settings_Px(412), __Settings_Px(80), __Settings_Px(28))
+    Local $idDefaults = GUICtrlCreateButton("Defaults", __Settings_Px(116), __Settings_Px(482), __Settings_Px(80), __Settings_Px(28))
     GUICtrlSetOnEvent($idDefaults, "_Settings_OnDefaults")
     GUICtrlSetTip($idDefaults, "Reset General and Hotkeys to their default values (rules stay unchanged)")
-    Local $idSave = GUICtrlCreateButton("Save", __Settings_Px(330), __Settings_Px(412), __Settings_Px(78), __Settings_Px(28))
+    Local $idSave = GUICtrlCreateButton("Save", __Settings_Px(330), __Settings_Px(482), __Settings_Px(78), __Settings_Px(28))
     GUICtrlSetOnEvent($idSave, "_Settings_OnSave")
     GUICtrlSetState($idSave, $GUI_DEFBUTTON)
-    Local $idCancel = GUICtrlCreateButton("Cancel", __Settings_Px(414), __Settings_Px(412), __Settings_Px(78), __Settings_Px(28))
+    Local $idCancel = GUICtrlCreateButton("Cancel", __Settings_Px(414), __Settings_Px(482), __Settings_Px(78), __Settings_Px(28))
     GUICtrlSetOnEvent($idCancel, "_Settings_OnCancel")
 
     _Settings_LoadCurrentValues()
@@ -125,7 +131,25 @@ Func _Settings_CreateGeneralTab()
     $g_idSetLogFile = GUICtrlCreateInput("", $iFieldX, __Settings_Px(292), __Settings_Px(240), __Settings_Px(22))
     GUICtrlCreateLabel("Relative to the program folder, e.g. TilingWM.log. Empty = no log file.", _
             $iLabelX, __Settings_Px(322), __Settings_Px(440), __Settings_Px(20))
+
+    ; Border colours (issue #2)
+    _Settings_CreateColorRow("Active window border:", __Settings_Px(356), $g_idSetActiveColor, $g_idSetActivePreview, $g_idSetActivePick)
+    GUICtrlSetTip($g_idSetActiveColor, "Colour of the border around the active window, e.g. #3B82F6. Empty = off.")
+    _Settings_CreateColorRow("Other windows border:", __Settings_Px(390), $g_idSetInactiveColor, $g_idSetInactivePreview, $g_idSetInactivePick)
+    GUICtrlSetTip($g_idSetInactiveColor, "Border colour of the other managed windows. Empty = Windows default.")
+    GUICtrlCreateLabel("Colours as #RRGGBB (Windows 11 only). Empty: active = no border, other = Windows default.", _
+            $iLabelX, __Settings_Px(420), __Settings_Px(450), __Settings_Px(20))
 EndFunc   ;==>_Settings_CreateGeneralTab
+
+; Label + colour input + preview + "Pick..." button (IDs returned via ByRef).
+Func _Settings_CreateColorRow($sLabel, $iY, ByRef $idInput, ByRef $idPreview, ByRef $idPick)
+    GUICtrlCreateLabel($sLabel, __Settings_Px(24), $iY + __Settings_Px(4), __Settings_Px(190), __Settings_Px(20))
+    $idInput = GUICtrlCreateInput("", __Settings_Px(220), $iY, __Settings_Px(90), __Settings_Px(22))
+    GUICtrlSetOnEvent($idInput, "_Settings_OnColorEdited")
+    $idPreview = GUICtrlCreateLabel("", __Settings_Px(318), $iY, __Settings_Px(36), __Settings_Px(22), $SET_SS_SUNKEN)
+    $idPick = GUICtrlCreateButton("Pick...", __Settings_Px(362), $iY - __Settings_Px(1), __Settings_Px(70), __Settings_Px(24))
+    GUICtrlSetOnEvent($idPick, "_Settings_OnPickColor")
+EndFunc   ;==>_Settings_CreateColorRow
 
 ; Label + number input with up/down control. Returns the input control ID.
 Func _Settings_CreateNumber($sLabel, $iY, $iMin, $iMax)
@@ -201,7 +225,8 @@ Func _Settings_LoadCurrentValues()
     If _Layout_Find($g_sLayoutName) >= 0 Then $sCurrent = $g_sLayoutName
     _Settings_SetComboItems($g_idSetLayout, $g_sSetLayoutItems, $sCurrent)
 
-    _Settings_SetGeneral($g_iGap, $g_iOuterGap, $g_iDebounceMs, $g_iDebounceMaxMs, $g_bRestoreOnExit, $g_bDebug, $g_sLogFileSetting)
+    _Settings_SetGeneral($g_iGap, $g_iOuterGap, $g_iDebounceMs, $g_iDebounceMaxMs, $g_bRestoreOnExit, $g_bDebug, $g_sLogFileSetting, _
+            $g_sActiveBorderColor, $g_sInactiveBorderColor)
     For $i = 0 To UBound($g_aHotkeys) - 1
         GUICtrlSetData($g_aSetHotkeyInputs[$i], $g_aHotkeys[$i][1])
     Next
@@ -219,7 +244,7 @@ Func _Settings_LoadCurrentValues()
     _Settings_SetStatus("", $SET_INFO_COLOR)
 EndFunc   ;==>_Settings_LoadCurrentValues
 
-Func _Settings_SetGeneral($iGap, $iOuterGap, $iDebounce, $iDebounceMax, $bRestoreOnExit, $bDebug, $sLogFile)
+Func _Settings_SetGeneral($iGap, $iOuterGap, $iDebounce, $iDebounceMax, $bRestoreOnExit, $bDebug, $sLogFile, $sActiveColor, $sInactiveColor)
     GUICtrlSetData($g_idSetGap, $iGap)
     GUICtrlSetData($g_idSetOuterGap, $iOuterGap)
     GUICtrlSetData($g_idSetDebounce, $iDebounce)
@@ -227,7 +252,28 @@ Func _Settings_SetGeneral($iGap, $iOuterGap, $iDebounce, $iDebounceMax, $bRestor
     GUICtrlSetState($g_idSetRestoreOnExit, ($bRestoreOnExit ? $GUI_CHECKED : $GUI_UNCHECKED))
     GUICtrlSetState($g_idSetDebug, ($bDebug ? $GUI_CHECKED : $GUI_UNCHECKED))
     GUICtrlSetData($g_idSetLogFile, $sLogFile)
+    GUICtrlSetData($g_idSetActiveColor, $sActiveColor)
+    GUICtrlSetData($g_idSetInactiveColor, $sInactiveColor)
+    _Settings_UpdateColorPreviews()
 EndFunc   ;==>_Settings_SetGeneral
+
+; Shows the entered colours in the preview boxes (empty/invalid = no colour).
+Func _Settings_UpdateColorPreviews()
+    _Settings_UpdateColorPreview($g_idSetActiveColor, $g_idSetActivePreview)
+    _Settings_UpdateColorPreview($g_idSetInactiveColor, $g_idSetInactivePreview)
+EndFunc   ;==>_Settings_UpdateColorPreviews
+
+Func _Settings_UpdateColorPreview($idInput, $idPreview)
+    Local $sColor = _Config_NormalizeColor(GUICtrlRead($idInput))
+    Local $bInvalid = (@error <> 0)
+    If $bInvalid Or $sColor = "" Then
+        GUICtrlSetBkColor($idPreview, $GUI_BKCOLOR_TRANSPARENT)
+        GUICtrlSetData($idPreview, ($bInvalid ? "?" : ""))
+    Else
+        GUICtrlSetBkColor($idPreview, _Config_ColorToRgb($sColor))
+        GUICtrlSetData($idPreview, "")
+    EndIf
+EndFunc   ;==>_Settings_UpdateColorPreview
 
 ; Rebuilds the rule list view from the working copy and selects $iSelect.
 Func _Settings_RefreshRuleList($iSelect)
@@ -360,12 +406,34 @@ EndFunc   ;==>_Settings_MoveRule
 Func _Settings_OnDefaults()
     _Settings_SetComboItems($g_idSetLayout, $g_sSetLayoutItems, $CFG_DEFAULT_LAYOUT)
     _Settings_SetGeneral($CFG_DEFAULT_GAP, $CFG_DEFAULT_OUTERGAP, $CFG_DEFAULT_DEBOUNCE, $CFG_DEFAULT_DEBOUNCEMAX, _
-            $CFG_DEFAULT_RESTOREONEXIT = 1, $CFG_DEFAULT_DEBUG = 1, $CFG_DEFAULT_LOGFILE)
+            $CFG_DEFAULT_RESTOREONEXIT = 1, $CFG_DEFAULT_DEBUG = 1, $CFG_DEFAULT_LOGFILE, _
+            $CFG_DEFAULT_ACTIVEBORDER, $CFG_DEFAULT_INACTIVEBORDER)
     For $i = 0 To UBound($CFG_HOTKEY_DEFAULTS) - 1
         GUICtrlSetData($g_aSetHotkeyInputs[$i], $CFG_HOTKEY_DEFAULTS[$i][1])
     Next
     _Settings_SetStatus("Defaults loaded for General and Hotkeys (rules unchanged). Click Save to apply.", $SET_INFO_COLOR)
 EndFunc   ;==>_Settings_OnDefaults
+
+; A colour field was edited (fires on Enter or when the field loses focus).
+Func _Settings_OnColorEdited()
+    _Settings_UpdateColorPreviews()
+EndFunc   ;==>_Settings_OnColorEdited
+
+; Opens the Windows colour picker for the field next to the clicked button.
+Func _Settings_OnPickColor()
+    Local $idInput = (@GUI_CtrlId = $g_idSetActivePick ? $g_idSetActiveColor : $g_idSetInactiveColor)
+    Local $sCurrent = _Config_NormalizeColor(GUICtrlRead($idInput))
+    Local $iStart = 0x3B82F6
+    If Not @error And $sCurrent <> "" Then $iStart = _Config_ColorToRgb($sCurrent)
+    ; Return type 2 / reference type 2 = RGB values; returns "0xRRGGBB" or -1 (cancelled).
+    Local $vPicked = _ChooseColor(2, $iStart, 2, $g_hSettingsGui)
+    If @error Or $vPicked = -1 Then Return
+    Local $sPicked = _Config_NormalizeColor($vPicked)
+    If @error Then Return
+    GUICtrlSetData($idInput, $sPicked)
+    _Settings_UpdateColorPreviews()
+    _Settings_SetStatus("Colour selected. Click Save to apply.", $SET_INFO_COLOR)
+EndFunc   ;==>_Settings_OnPickColor
 
 Func _Settings_OnOpenIni()
     If Not FileExists($g_sConfigFile) Then _Config_WriteDefault($g_sConfigFile)
@@ -386,6 +454,10 @@ Func _Settings_OnSave()
     $sError &= _Settings_CheckNumber($g_idSetOuterGap, "Gap to the screen edge", $CFG_MIN_OUTERGAP, $CFG_MAX_OUTERGAP)
     $sError &= _Settings_CheckNumber($g_idSetDebounce, "Re-layout delay", $CFG_MIN_DEBOUNCE, $CFG_MAX_DEBOUNCE)
     $sError &= _Settings_CheckNumber($g_idSetDebounceMax, "Maximum re-layout delay", $CFG_MIN_DEBOUNCEMAX, $CFG_MAX_DEBOUNCEMAX)
+    Local $sActiveColor = _Config_NormalizeColor(GUICtrlRead($g_idSetActiveColor))
+    If @error Then $sError &= "Active window border must be a colour like #3B82F6 or empty. "
+    Local $sInactiveColor = _Config_NormalizeColor(GUICtrlRead($g_idSetInactiveColor))
+    If @error Then $sError &= "Other windows border must be a colour like #808080 or empty. "
 
     ; Hotkeys: no key combination may be used twice.
     Local $iHotkeyCount = UBound($g_aHotkeys)
@@ -416,6 +488,8 @@ Func _Settings_OnSave()
     $oGeneral.Item("RestoreOnExit") = (BitAND(GUICtrlRead($g_idSetRestoreOnExit), $GUI_CHECKED) ? 1 : 0)
     $oGeneral.Item("Debug") = (BitAND(GUICtrlRead($g_idSetDebug), $GUI_CHECKED) ? 1 : 0)
     $oGeneral.Item("LogFile") = StringStripWS(GUICtrlRead($g_idSetLogFile), 3)
+    $oGeneral.Item("ActiveBorderColor") = $sActiveColor
+    $oGeneral.Item("InactiveBorderColor") = $sInactiveColor
 
     If Not _Config_Save($oGeneral, $aHotkeys, $g_aSetRules, $g_iSetRuleCount) Then
         _Settings_SetStatus("Could not write " & $g_sConfigFile & " (file read-only?).", $SET_ERROR_COLOR)

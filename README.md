@@ -91,6 +91,25 @@ window yourself (`Win+Up`, double click on the title bar, maximize button),
 TilingWM respects that: the window stays maximized and the other windows share
 the screen behind it. As soon as you restore it, it returns to its tile.
 
+## Active window border
+
+On Windows 11 the active window gets a coloured border (default: blue
+`#3B82F6`), so you can see at a glance which window has the focus. All other
+managed windows keep the Windows default border, or get their own colour.
+
+Both colours are set in the settings window (*General* tab, with a colour
+picker) or in `TilingWM.ini`:
+
+```ini
+ActiveBorderColor=#3B82F6
+InactiveBorderColor=
+```
+
+An empty `ActiveBorderColor` turns the feature off. Only windows managed by
+TilingWM are coloured; when TilingWM exits, all borders get their normal
+colour back. The border does not change the window size, so the tiling is not
+affected. On Windows 10 the setting has no effect.
+
 ## Screen changes
 
 Changing the resolution or scaling, moving the taskbar or switching taskbar
@@ -101,8 +120,8 @@ auto-hide re-tiles all windows to the new work area automatically.
 Double click the TilingWM tray icon (or right click → *Settings...*) to open
 the settings window. It has three tabs:
 
-- **General** – layout, gaps, re-layout delays, restore on exit, debug logging
-  and log file
+- **General** – layout, gaps, re-layout delays, restore on exit, debug logging,
+  log file and border colours
 - **Hotkeys** – the key combination of every action
 - **Rules** – add, change, remove and reorder rules (first match wins)
 
@@ -137,6 +156,8 @@ DebounceMaxMs=500     ; maximum delay of a re-layout while events keep arriving
 RestoreOnExit=0       ; 1 = move tiled windows back to their original place on exit
 Debug=0               ; 1 = verbose DEBUG logging
 LogFile=              ; e.g. TilingWM.log; empty = console only
+ActiveBorderColor=#3B82F6  ; border of the active window; empty = off
+InactiveBorderColor=  ; border of the other managed windows; empty = default
 ```
 
 (Inline comments are shown here for documentation only. In the real INI file,

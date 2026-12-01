@@ -40,6 +40,8 @@ Global Const $W32_SWP_MOVE_ASYNC_FLAGS = BitOR($W32_SWP_MOVE_FLAGS, $W32_SWP_ASY
 ; --- DWM window attributes ------------------------------------------------------
 Global Const $W32_DWMWA_EXTENDED_FRAME_BOUNDS = 9
 Global Const $W32_DWMWA_CLOAKED = 14
+Global Const $W32_DWMWA_BORDER_COLOR = 34          ; Windows 11 (build 22000) and later
+Global Const $W32_DWMWA_COLOR_DEFAULT = 0xFFFFFFFF ; system default border colour
 
 ; --- Misc -----------------------------------------------------------------------
 Global Const $W32_SPI_GETWORKAREA = 0x0030
@@ -171,6 +173,22 @@ Func _W32_IsCloaked($hWnd)
     If @error Or $aRet[0] <> 0 Then Return False
     Return DllStructGetData($tValue, "Value") <> 0
 EndFunc   ;==>_W32_IsCloaked
+
+; -----------------------------------------------------------------------------
+; Sets the colour of the window border drawn by DWM (Windows 11 only).
+; $iColorRef is a COLORREF (0x00BBGGRR) or $W32_DWMWA_COLOR_DEFAULT.
+; Works for windows of other processes and does not block on them (the call
+; goes to DWM, not to the window). Returns True on success; on failure
+; @extended holds the HRESULT (E_INVALIDARG on Windows 10).
+; -----------------------------------------------------------------------------
+Func _W32_SetBorderColor($hWnd, $iColorRef)
+    Local $tColor = DllStructCreate("dword Value")
+    DllStructSetData($tColor, "Value", $iColorRef)
+    Local $aRet = DllCall("dwmapi.dll", "long", "DwmSetWindowAttribute", "hwnd", $hWnd, _
+            "dword", $W32_DWMWA_BORDER_COLOR, "struct*", $tColor, "dword", DllStructGetSize($tColor))
+    If @error Then Return SetError(1, 0, False)
+    Return SetError(0, $aRet[0], $aRet[0] = 0)
+EndFunc   ;==>_W32_SetBorderColor
 
 ; Moves/resizes a window. Returns True on success.
 Func _W32_SetWindowPos($hWnd, $iX, $iY, $iW, $iH, $iFlags)

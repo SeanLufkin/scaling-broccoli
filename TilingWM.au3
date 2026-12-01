@@ -38,7 +38,7 @@ Opt("GUIOnEventMode", 1)   ; settings window runs in event mode (non-modal)
 #include "lib\Tray.au3"
 
 Global Const $APP_NAME = "TilingWM"
-Global Const $APP_VERSION = "0.2.0"
+Global Const $APP_VERSION = "0.3.0"
 
 _Main()
 
@@ -63,6 +63,7 @@ Func _Main()
     If Not _Model_Init() Then _Main_Fatal("Scripting.Dictionary is not available.")
 
     _Layout_RegisterBuiltins()
+    _Core_InitBorders()
     _Core_SelectLayout($g_sLayoutName)
 
     If Not _Hooks_Init() Then _Main_Fatal("Could not install the window hooks. See the log for details.")
@@ -88,6 +89,7 @@ Func _Main_Shutdown()
     _Settings_Close()
     _Commands_UnregisterHotkeys()
     _Hooks_Shutdown()
+    If IsObj($g_oWindows) Then _Core_ResetAllBorders() ; give windows their normal border back
     If $g_bRestoreOnExit And IsObj($g_oWindows) Then
         _LogInfo("Restoring original window positions.")
         _Core_RestoreAllWindows()

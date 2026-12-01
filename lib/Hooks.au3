@@ -14,6 +14,7 @@
 ;                                           virtual desktop switches
 ;       EVENT_OBJECT_LOCATIONCHANGE      -> maximize / restore of managed windows
 ;                                           (Win+Up, double click on the title bar)
+;       EVENT_SYSTEM_FOREGROUND          -> focus changes (border of the active window)
 ;       EVENT_OBJECT_DESTROY/SHOW/HIDE   -> a managed window is really destroyed,
 ;                                           shown or hidden. HSHELL_WINDOWDESTROYED
 ;                                           arrives when the taskbar button goes away,
@@ -42,6 +43,7 @@ Global Const $HOOK_HSHELL_RUDEAPPACTIVATED = 0x8004 ; HSHELL_WINDOWACTIVATED | H
 Global Const $HOOK_HSHELL_FLASH = 0x8006            ; HSHELL_REDRAW | HSHELL_HIGHBIT
 
 ; --- WinEvent constants -----------------------------------------------------------
+Global Const $HOOK_EVENT_SYSTEM_FOREGROUND = 0x0003
 Global Const $HOOK_EVENT_SYSTEM_MOVESIZESTART = 0x000A
 Global Const $HOOK_EVENT_SYSTEM_MOVESIZEEND = 0x000B
 Global Const $HOOK_EVENT_SYSTEM_MINIMIZESTART = 0x0016
@@ -72,6 +74,7 @@ Global $g_hWinEventHookSystem = 0      ; hook for MOVESIZE* .. MINIMIZE*
 Global $g_hWinEventHookCloak = 0       ; hook for OBJECT_CLOAKED / UNCLOAKED
 Global $g_hWinEventHookLocation = 0    ; hook for OBJECT_LOCATIONCHANGE
 Global $g_hWinEventHookLifetime = 0    ; hook for OBJECT_DESTROY .. OBJECT_HIDE
+Global $g_hWinEventHookForeground = 0  ; hook for SYSTEM_FOREGROUND
 Global $g_bWorkAreaMsgsRegistered = False
 
 ; -----------------------------------------------------------------------------
@@ -134,6 +137,10 @@ Func _Hooks_Init()
     $g_hWinEventHookLifetime = __Hooks_SetWinEventHook($HOOK_EVENT_OBJECT_DESTROY, $HOOK_EVENT_OBJECT_HIDE)
     If $g_hWinEventHookLifetime = 0 Then _LogWarn("SetWinEventHook (destroy/show/hide) failed; closed windows may keep their tile.")
 
+    ; Focus changes, for the coloured border of the active window.
+    $g_hWinEventHookForeground = __Hooks_SetWinEventHook($HOOK_EVENT_SYSTEM_FOREGROUND, $HOOK_EVENT_SYSTEM_FOREGROUND)
+    If $g_hWinEventHookForeground = 0 Then _LogWarn("SetWinEventHook (foreground) failed; the active window border may lag.")
+
     _LogInfo("Hooks installed (shell hook message 0x" & Hex($g_iShellHookMsg, 4) & ").")
     Return True
 EndFunc   ;==>_Hooks_Init
@@ -168,6 +175,10 @@ Func _Hooks_Shutdown()
     If $g_hWinEventHookLifetime <> 0 Then
         DllCall("user32.dll", "bool", "UnhookWinEvent", "handle", $g_hWinEventHookLifetime)
         $g_hWinEventHookLifetime = 0
+    EndIf
+    If $g_hWinEventHookForeground <> 0 Then
+        DllCall("user32.dll", "bool", "UnhookWinEvent", "handle", $g_hWinEventHookForeground)
+        $g_hWinEventHookForeground = 0
     EndIf
     If $g_hWinEventCallback <> 0 Then
         DllCallbackFree($g_hWinEventCallback)
@@ -229,6 +240,8 @@ Func _Hooks_OnWinEvent($hHook, $iEvent, $hWnd, $iObjectId, $iChildId, $iThreadId
     ; Only events about the window itself, not about child objects.
     If $iObjectId <> $HOOK_OBJID_WINDOW Or $iChildId <> $HOOK_CHILDID_SELF Then Return
     Switch $iEvent
+        Case $HOOK_EVENT_SYSTEM_FOREGROUND
+            _Queue_Push($EVT_FOREGROUND_CHANGED, $hWnd)
         Case $HOOK_EVENT_SYSTEM_MOVESIZESTART
             _Queue_Push($EVT_MOVESIZE_START, $hWnd)
         Case $HOOK_EVENT_SYSTEM_MOVESIZEEND

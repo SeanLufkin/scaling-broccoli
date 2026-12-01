@@ -47,6 +47,24 @@ Func _Apply_RectEquals($aA, $aB)
 EndFunc   ;==>_Apply_RectEquals
 
 ; -----------------------------------------------------------------------------
+; Converts an RGB value (0xRRGGBB, as written in the INI file) into a Windows
+; COLORREF (0x00BBGGRR). Pure function.
+; -----------------------------------------------------------------------------
+Func _Apply_RgbToColorRef($iRgb)
+    Return BitOR(BitShift(BitAND($iRgb, 0xFF), -16), BitAND($iRgb, 0xFF00), BitShift(BitAND($iRgb, 0xFF0000), 16))
+EndFunc   ;==>_Apply_RgbToColorRef
+
+; -----------------------------------------------------------------------------
+; Sets the border colour of a window. $iRgb = 0xRRGGBB, or -1 for the system
+; default. Returns True on success; @extended = HRESULT on failure.
+; -----------------------------------------------------------------------------
+Func _Apply_SetBorderColor($hWnd, $iRgb)
+    Local $iColorRef = ($iRgb < 0 ? $W32_DWMWA_COLOR_DEFAULT : _Apply_RgbToColorRef($iRgb))
+    Local $bOk = _W32_SetBorderColor($hWnd, $iColorRef)
+    Return SetError(0, @extended, $bOk)
+EndFunc   ;==>_Apply_SetBorderColor
+
+; -----------------------------------------------------------------------------
 ; True if this process may not move the window: windows of elevated
 ; ("run as administrator") processes are protected by UIPI unless TilingWM
 ; itself runs elevated. Detected up front because asynchronous moves give no

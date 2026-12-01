@@ -30,6 +30,11 @@ Global $g_hRecheckTimer = 0
 Global $g_aLastTiles[1][5]
 Global $g_iLastTileCount = 0
 
+; --- Coloured border of the active window (Windows 11 DWM border colour) -------
+Global $g_bBorderSupported = False   ; set by _Core_InitBorders (Windows 11 only)
+Global $g_bBordersTouched = False    ; True once any border colour was changed
+Global $g_hBorderWnd = 0             ; window that currently shows the active colour
+
 ; Window currently dragged by the user (or 0). A record's "Dragging" flag only
 ; counts while it matches this handle; see _Core_IsBeingDragged().
 Global $g_hDragWnd = 0
@@ -181,6 +186,10 @@ Func _Core_HandleEvent($iType, $hWnd)
             ; Known windows: nothing to do. Unknown windows may have become
             ; tileable in the meantime (e.g. a title was set after creation).
             If Not _Model_Has($hWnd) And _Core_TryManage($hWnd) Then _Core_RequestLayout()
+            If $iType = $EVT_WINDOW_ACTIVATED Then _Core_UpdateFocusBorder()
+
+        Case $EVT_FOREGROUND_CHANGED
+            _Core_UpdateFocusBorder()
     EndSwitch
 EndFunc   ;==>_Core_HandleEvent
 
@@ -217,6 +226,7 @@ Func _Core_TryManage($hWnd)
     EndIf
     _LogInfo("Managing " & _Core_Describe($hWnd) & " as " & _Model_Get($hWnd, "State"))
     If _Model_IsTiled($hWnd) Then _Core_PrepareForTiling($hWnd)
+    _Core_InitWindowBorder($hWnd)
     Return True
 EndFunc   ;==>_Core_TryManage
 
@@ -570,6 +580,7 @@ Func _Core_ReapplyRules()
         If $sAction = $RULE_ACTION_IGNORE Then
             ; No longer managed: leave the window where it is.
             _LogInfo("Rule change: no longer managing " & _Core_Describe($hWnd))
+            If $g_bBordersTouched Then _Apply_SetBorderColor($hWnd, -1)
             _Model_Remove($hWnd)
         ElseIf $sAction = $RULE_ACTION_FLOAT Then
             If _Model_IsTiled($hWnd) Then
@@ -590,6 +601,88 @@ Func _Core_ReapplyRules()
         EndIf
     Next
 EndFunc   ;==>_Core_ReapplyRules
+
+; =============================================================================
+; Coloured border of the active window (issue #2)
+;
+; Windows 11 lets other processes set the colour of a window's border via
+; DwmSetWindowAttribute(DWMWA_BORDER_COLOR). It does not change the window
+; size, so the tiling geometry is unaffected. The active managed window gets
+; ActiveBorderColor, all other managed windows InactiveBorderColor (or the
+; system default). Unmanaged windows are never touched.
+; =============================================================================
+
+Func _Core_InitBorders()
+    $g_bBorderSupported = (@OSBuild >= 22000)
+    If Not $g_bBorderSupported And ($g_iActiveBorderRgb >= 0 Or $g_iInactiveBorderRgb >= 0) Then
+        _LogInfo("Coloured window borders need Windows 11; the border colour settings are ignored.")
+    EndIf
+EndFunc   ;==>_Core_InitBorders
+
+Func _Core_BordersEnabled()
+    Return $g_bBorderSupported And ($g_iActiveBorderRgb >= 0 Or $g_iInactiveBorderRgb >= 0)
+EndFunc   ;==>_Core_BordersEnabled
+
+; Sets the active or inactive colour (-1 = system default) on one window.
+Func _Core_ApplyBorder($hWnd, $bActive)
+    If Not $g_bBorderSupported Then Return
+    Local $iRgb = ($bActive ? $g_iActiveBorderRgb : $g_iInactiveBorderRgb)
+    $g_bBordersTouched = True
+    If Not _Apply_SetBorderColor($hWnd, $iRgb) Then
+        _LogDebug("Could not set the border colour of " & String($hWnd) & " (HRESULT 0x" & Hex(@extended, 8) & ")")
+    EndIf
+EndFunc   ;==>_Core_ApplyBorder
+
+; Called for every newly managed window.
+Func _Core_InitWindowBorder($hWnd)
+    If Not _Core_BordersEnabled() Then Return
+    If $g_iInactiveBorderRgb >= 0 Then _Core_ApplyBorder($hWnd, False)
+    _Core_UpdateFocusBorder()
+EndFunc   ;==>_Core_InitWindowBorder
+
+; -----------------------------------------------------------------------------
+; Moves the active colour to the current foreground window (if it is managed)
+; and gives the previously active window the inactive colour back.
+; -----------------------------------------------------------------------------
+Func _Core_UpdateFocusBorder()
+    If Not _Core_BordersEnabled() Or $g_iActiveBorderRgb < 0 Then Return
+    Local $hForeground = _W32_GetForegroundWindow()
+    If _Model_Key($hForeground) = _Model_Key($g_hBorderWnd) Then Return
+
+    If Not _Core_IsNullHandle($g_hBorderWnd) And _Model_Has($g_hBorderWnd) And _W32_IsWindow($g_hBorderWnd) Then
+        _Core_ApplyBorder($g_hBorderWnd, False)
+    EndIf
+    $g_hBorderWnd = 0
+    If Not _Core_IsNullHandle($hForeground) And _Model_Has($hForeground) Then
+        _Core_ApplyBorder($hForeground, True)
+        $g_hBorderWnd = $hForeground
+    EndIf
+EndFunc   ;==>_Core_UpdateFocusBorder
+
+; Re-applies the colours to all managed windows (after the settings changed;
+; also resets them to the default when the feature was switched off).
+Func _Core_RefreshAllBorders()
+    If Not $g_bBorderSupported Then Return
+    If Not _Core_BordersEnabled() And Not $g_bBordersTouched Then Return
+    Local $aKeys = _Model_Keys(), $hWnd
+    For $sKey In $aKeys
+        $hWnd = _Model_KeyToHwnd($sKey)
+        If _W32_IsWindow($hWnd) Then _Core_ApplyBorder($hWnd, False)
+    Next
+    $g_hBorderWnd = 0
+    _Core_UpdateFocusBorder()
+EndFunc   ;==>_Core_RefreshAllBorders
+
+; Gives all managed windows the system default border back (on exit).
+Func _Core_ResetAllBorders()
+    If Not $g_bBordersTouched Then Return
+    Local $aKeys = _Model_Keys(), $hWnd
+    For $sKey In $aKeys
+        $hWnd = _Model_KeyToHwnd($sKey)
+        If _W32_IsWindow($hWnd) Then _Apply_SetBorderColor($hWnd, -1)
+    Next
+    $g_hBorderWnd = 0
+EndFunc   ;==>_Core_ResetAllBorders
 
 ; Moves all windows that are tiled back to their geometry from before tiling.
 Func _Core_RestoreAllWindows()

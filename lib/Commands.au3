@@ -130,6 +130,7 @@ Func _Cmd_ReloadConfig($hWnd)
     _Core_ReapplyRules()
     _Core_FullRescan() ; windows that a changed rule now allows
     _Core_Relayout()
+    _Core_RefreshAllBorders() ; border colours may have changed
 EndFunc   ;==>_Cmd_ReloadConfig
 
 Func _Cmd_Quit($hWnd)
