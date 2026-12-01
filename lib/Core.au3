@@ -52,11 +52,10 @@ Func _Core_NextLayout()
     _Core_SetLayoutIndex(Mod($g_iLayoutIndex + 1, _Layout_Count()))
 EndFunc   ;==>_Core_NextLayout
 
-; True for an empty window handle (0). Compares the numeric value of the
-; handle; a string comparison of two handles proved unreliable in a test.
+; True for an empty window handle (0). Must not use HWnd(), which returns 0
+; for every window that no longer exists (see _Model_Key).
 Func _Core_IsNullHandle($hWnd)
-    If Not IsHWnd($hWnd) And Not IsPtr($hWnd) And Not IsNumber($hWnd) Then Return True
-    Return Dec(StringTrimLeft(String(HWnd($hWnd)), 2), 2) = 0
+    Return Dec(StringTrimLeft(_Model_Key($hWnd), 2), 2) = 0
 EndFunc   ;==>_Core_IsNullHandle
 
 ; Single place that changes the active layout (keeps log and tray tooltip in sync).

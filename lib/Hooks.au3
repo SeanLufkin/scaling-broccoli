@@ -199,7 +199,11 @@ EndFunc   ;==>_Hooks_Shutdown
 
 Func _Hooks_OnShellMessage($hGui, $iMsg, $wParam, $lParam)
     #forceref $hGui, $iMsg
+    ; HWnd() returns 0 for windows that no longer exist, which is the normal
+    ; case for HSHELL_WINDOWDESTROYED. Keep the raw handle value then, so the
+    ; closed window can still be found in the model.
     Local $hWnd = HWnd($lParam)
+    If @error Or Not IsHWnd($hWnd) Then $hWnd = Ptr($lParam)
     Switch $wParam
         Case $HOOK_HSHELL_WINDOWCREATED
             _Queue_Push($EVT_WINDOW_CREATED, $hWnd)

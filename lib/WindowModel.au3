@@ -54,14 +54,30 @@ EndFunc   ;==>_Model_Init
 ; Keys
 ; =============================================================================
 
+; -----------------------------------------------------------------------------
 ; Dictionary key for a window handle, e.g. "0x00000000000A12F4".
+;
+; IMPORTANT: never use HWnd() to normalise handles here. AutoIt's HWnd()
+; checks that the window exists and returns 0 for a window that is already
+; destroyed - every closed window would then get the key of the null handle
+; and could no longer be found. String() of an HWND or pointer value does not
+; check anything.
+; -----------------------------------------------------------------------------
 Func _Model_Key($hWnd)
-    Return String(HWnd($hWnd))
+    If IsHWnd($hWnd) Or IsPtr($hWnd) Then Return String($hWnd)
+    Return String(Ptr(Number($hWnd)))
 EndFunc   ;==>_Model_Key
 
-; Converts a dictionary key back into a window handle.
+; -----------------------------------------------------------------------------
+; Converts a dictionary key back into a window handle: an HWND while the
+; window exists, otherwise the raw pointer value (so that a closed window can
+; still be removed by its key, see _Model_Key).
+; -----------------------------------------------------------------------------
 Func _Model_KeyToHwnd($sKey)
-    Return HWnd(Dec(StringTrimLeft($sKey, 2), 2))
+    Local $pHandle = Ptr(Dec(StringTrimLeft($sKey, 2), 2))
+    Local $hWnd = HWnd($pHandle)
+    If @error Or Not IsHWnd($hWnd) Then Return $pHandle
+    Return $hWnd
 EndFunc   ;==>_Model_KeyToHwnd
 
 ; Returns all keys of the dictionary as an array (may be empty).
@@ -225,7 +241,7 @@ EndFunc   ;==>_Order_IndexOf
 Func _Order_Append($hWnd)
     If _Order_IndexOf($hWnd) >= 0 Then Return False
     If $g_iOrderCount >= UBound($g_aOrder) Then ReDim $g_aOrder[UBound($g_aOrder) * 2]
-    $g_aOrder[$g_iOrderCount] = HWnd($hWnd)
+    $g_aOrder[$g_iOrderCount] = $hWnd ; stored as given; HWnd() would turn closed windows into 0
     $g_iOrderCount += 1
     Return True
 EndFunc   ;==>_Order_Append

@@ -119,16 +119,31 @@ Func _Test_Filter()
     _Assert(_Filter_IsShellClass("Shell_TrayWnd"), "taskbar is a shell window")
     _Assert(Not _Filter_IsShellClass("Notepad"), "notepad is not a shell window")
     _Assert(_Filter_IsShellClass("Ghost"), "DWM ghost window of a hung app is excluded")
-    ; Handle conversions. The names contain the actual values, so a failure
-    ; shows what AutoIt returned.
-    Local $hTest = HWnd(0x2E0094)
-    Local $sKey = _Model_Key($hTest)
-    _Assert(_Model_Key(_Model_KeyToHwnd($sKey)) = $sKey, "window key round trip (key=" & $sKey & _
-            ", back=" & _Model_Key(_Model_KeyToHwnd($sKey)) & ")")
-    Local $iNumber = Dec(StringTrimLeft(String($hTest), 2), 2)
-    _Assert($iNumber = 0x2E0094, "handle to number (string=" & String($hTest) & ", number=" & $iNumber & ")")
-    Local $iNull = Dec(StringTrimLeft(String(HWnd(0)), 2), 2)
-    _Assert($iNull = 0, "null handle to number (string=" & String(HWnd(0)) & ", number=" & $iNull & ")")
+    ; Handle conversions with a handle of a window that does NOT exist (like a
+    ; window that was just closed). HWnd() would turn it into 0, the model
+    ; must keep the real value. The names contain the actual values.
+    Local $pClosed = Ptr(0x2E0094)
+    Local $sKey = _Model_Key($pClosed)
+    _Assert(Dec(StringTrimLeft($sKey, 2), 2) = 0x2E0094, "key of a closed window keeps its value (key=" & $sKey & ")")
+    Local $sBack = _Model_Key(_Model_KeyToHwnd($sKey))
+    _Assert($sBack = $sKey, "window key round trip (key=" & $sKey & ", back=" & $sBack & ")")
+    _Assert(_Model_Key(0x2E0094) = $sKey, "key from a number (got " & _Model_Key(0x2E0094) & ")")
+    _Assert(Dec(StringTrimLeft(_Model_Key(0), 2), 2) = 0, "key of the null handle (got " & _Model_Key(0) & ")")
+
+    ; A live window (the desktop) must keep the same key as HWND and as pointer.
+    Local $hDesktop = WinGetHandle("[CLASS:Progman]")
+    If IsHWnd($hDesktop) Then
+        _Assert(_Model_Key($hDesktop) = _Model_Key(Ptr($hDesktop)), "same key for HWND and pointer (" & _
+                _Model_Key($hDesktop) & " / " & _Model_Key(Ptr($hDesktop)) & ")")
+        _Assert(IsHWnd(_Model_KeyToHwnd(_Model_Key($hDesktop))), "key of a live window converts back to an HWND")
+    EndIf
+
+    ; Removing a closed window by its key must work.
+    _Model_Add($pClosed, "test.exe", "TestClass", "Test")
+    _Model_SetState($pClosed, $STATE_TILED, $SOURCE_AUTO)
+    _Assert(_Model_Has($pClosed) And _Order_IndexOf($pClosed) >= 0, "closed window can be found")
+    _Assert(_Model_PruneDead() = 1 And Not _Model_Has($pClosed) And _Order_IndexOf($pClosed) = -1, _
+            "pruning removes a closed window from model and order")
 EndFunc   ;==>_Test_Filter
 
 Func _Test_Queue()
