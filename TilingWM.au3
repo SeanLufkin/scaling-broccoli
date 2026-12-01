@@ -1,0 +1,93 @@
+#AutoIt3Wrapper_UseX64=y
+#AutoIt3Wrapper_Au3Check_Parameters=-d -w 1 -w 2 -w 3 -w 4 -w 6
+; =============================================================================
+; TilingWM - a dynamic tiling window manager for Windows 11, written in AutoIt.
+; Version 1: primary monitor, Fibonacci layout, event driven (no polling).
+;
+; Architecture (three strictly separated layers):
+;   1. Detection  : Hooks.au3 (events), Filter.au3 (filter + rules),
+;                   WindowModel.au3 (window dictionary + order array)
+;   2. Layout     : Layouts.au3 - pure functions: work area + count -> rectangles
+;   3. Applying   : Apply.au3   - moves windows (incl. Windows 11 frame correction)
+;   Core.au3 connects the layers, Commands.au3 handles hotkeys,
+;   Config.au3 reads TilingWM.ini, EventQueue.au3 decouples callbacks.
+;
+; Main loop: drain event queue -> (debounced) re-layout -> Sleep.
+; =============================================================================
+
+Opt("MustDeclareVars", 1)
+Opt("TrayAutoPause", 0)
+
+#include <Misc.au3>
+#include "lib\Log.au3"
+#include "lib\Win32.au3"
+#include "lib\EventQueue.au3"
+#include "lib\WindowModel.au3"
+#include "lib\Filter.au3"
+#include "lib\Config.au3"
+#include "lib\Layouts.au3"
+#include "lib\WorkArea.au3"
+#include "lib\Apply.au3"
+#include "lib\Core.au3"
+#include "lib\Commands.au3"
+#include "lib\Hooks.au3"
+
+Global Const $APP_NAME = "TilingWM"
+Global Const $APP_VERSION = "0.1.0"
+
+_Main()
+
+Func _Main()
+    If Not _Singleton($APP_NAME & ".SingleInstance", 1) Then
+        MsgBox(48, $APP_NAME, $APP_NAME & " is already running.")
+        Exit 1
+    EndIf
+
+    ; Physical pixel coordinates everywhere - must happen before any GUI exists.
+    _W32_EnableDpiAwareness()
+
+    _Config_Load()
+    _LogInfo($APP_NAME & " " & $APP_VERSION & " starting (" & (@AutoItX64 ? "64" : "32") & "-bit AutoIt " & @AutoItVersion & ").")
+    If Not @AutoItX64 Then _LogWarn("Running as 32-bit process; 64-bit AutoIt is recommended.")
+
+    ; From here on every exit path (Quit hotkey, tray menu, errors) cleans up.
+    OnAutoItExitRegister("_Main_Shutdown")
+
+    If Not _Model_Init() Then _Main_Fatal("Scripting.Dictionary is not available.")
+
+    _Layout_RegisterBuiltins()
+    _Core_SelectLayout($g_sLayoutName)
+
+    If Not _Hooks_Init() Then _Main_Fatal("Could not install the window hooks. See the log for details.")
+    _Commands_RegisterHotkeys()
+    TraySetToolTip($APP_NAME & " - " & _Layout_GetName($g_iLayoutIndex))
+
+    ; Capture the current state once, then react to events only.
+    _Core_FullRescan()
+    _Core_Relayout()
+    _LogInfo("Running. Press the Quit hotkey or use the tray icon to exit.")
+
+    While $g_bRunning
+        _Core_ProcessEvents()
+        If _Core_IsLayoutDue() Then _Core_Relayout()
+        Sleep(10) ; idle; also pumps the messages that deliver hook events
+    WEnd
+    Exit 0
+EndFunc   ;==>_Main
+
+; Unhooks everything. Registered with OnAutoItExitRegister.
+Func _Main_Shutdown()
+    _LogInfo("Shutting down.")
+    _Commands_UnregisterHotkeys()
+    _Hooks_Shutdown()
+    If $g_bRestoreOnExit And IsObj($g_oWindows) Then
+        _LogInfo("Restoring original window positions.")
+        _Core_RestoreAllWindows()
+    EndIf
+EndFunc   ;==>_Main_Shutdown
+
+Func _Main_Fatal($sMessage)
+    _LogError($sMessage)
+    MsgBox(16, $APP_NAME, $sMessage)
+    Exit 1
+EndFunc   ;==>_Main_Fatal

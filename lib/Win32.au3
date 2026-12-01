@@ -1,0 +1,213 @@
+#include-once
+; =============================================================================
+; Win32.au3
+; Thin wrappers around the Win32 API functions used by TilingWM.
+;
+; Every function here is a plain DllCall with error handling and contains no
+; TilingWM-specific logic. Rectangles are always returned as 1D arrays in the
+; format [x, y, width, height].
+; =============================================================================
+
+; --- GetWindowLong indices / GetWindow commands -------------------------------
+Global Const $W32_GWL_STYLE = -16
+Global Const $W32_GWL_EXSTYLE = -20
+Global Const $W32_GW_OWNER = 4
+
+; --- Window styles --------------------------------------------------------------
+Global Const $W32_WS_CHILD = 0x40000000
+Global Const $W32_WS_POPUP = 0x80000000
+Global Const $W32_WS_CAPTION = 0x00C00000
+Global Const $W32_WS_THICKFRAME = 0x00040000
+Global Const $W32_WS_EX_TOOLWINDOW = 0x00000080
+Global Const $W32_WS_EX_NOACTIVATE = 0x08000000
+
+; --- ShowWindow commands --------------------------------------------------------
+Global Const $W32_SW_MAXIMIZE = 3
+Global Const $W32_SW_RESTORE = 9
+
+; --- SetWindowPos flags ---------------------------------------------------------
+Global Const $W32_SWP_NOZORDER = 0x0004
+Global Const $W32_SWP_NOACTIVATE = 0x0010
+Global Const $W32_SWP_NOOWNERZORDER = 0x0200
+Global Const $W32_SWP_MOVE_FLAGS = BitOR($W32_SWP_NOZORDER, $W32_SWP_NOACTIVATE, $W32_SWP_NOOWNERZORDER)
+
+; --- DWM window attributes ------------------------------------------------------
+Global Const $W32_DWMWA_EXTENDED_FRAME_BOUNDS = 9
+Global Const $W32_DWMWA_CLOAKED = 14
+
+; --- Misc -----------------------------------------------------------------------
+Global Const $W32_SPI_GETWORKAREA = 0x0030
+Global Const $W32_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+Global Const $W32_DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
+Global Const $W32_tagRECT = "long Left;long Top;long Right;long Bottom"
+Global Const $W32_tagPOINT = "long X;long Y"
+
+; =============================================================================
+; Internal helpers
+; =============================================================================
+
+; Calls a user32 function of the form BOOL Func(HWND) and returns True/False.
+Func __W32_UserBool($sFunction, $hWnd)
+    Local $aRet = DllCall("user32.dll", "bool", $sFunction, "hwnd", $hWnd)
+    If @error Then Return False
+    Return $aRet[0] <> 0
+EndFunc   ;==>__W32_UserBool
+
+; Converts a RECT structure (left/top/right/bottom) into [x, y, w, h].
+Func __W32_RectToXYWH($tRect)
+    Local $aRect[4]
+    $aRect[0] = DllStructGetData($tRect, "Left")
+    $aRect[1] = DllStructGetData($tRect, "Top")
+    $aRect[2] = DllStructGetData($tRect, "Right") - $aRect[0]
+    $aRect[3] = DllStructGetData($tRect, "Bottom") - $aRect[1]
+    Return $aRect
+EndFunc   ;==>__W32_RectToXYWH
+
+; =============================================================================
+; Window state queries
+; =============================================================================
+
+Func _W32_IsWindow($hWnd)
+    Return __W32_UserBool("IsWindow", $hWnd)
+EndFunc   ;==>_W32_IsWindow
+
+Func _W32_IsWindowVisible($hWnd)
+    Return __W32_UserBool("IsWindowVisible", $hWnd)
+EndFunc   ;==>_W32_IsWindowVisible
+
+; True if the window is minimized.
+Func _W32_IsIconic($hWnd)
+    Return __W32_UserBool("IsIconic", $hWnd)
+EndFunc   ;==>_W32_IsIconic
+
+; True if the window is maximized.
+Func _W32_IsZoomed($hWnd)
+    Return __W32_UserBool("IsZoomed", $hWnd)
+EndFunc   ;==>_W32_IsZoomed
+
+; True if the window does not respond to messages (moving it would block).
+Func _W32_IsHungAppWindow($hWnd)
+    Return __W32_UserBool("IsHungAppWindow", $hWnd)
+EndFunc   ;==>_W32_IsHungAppWindow
+
+; Returns the 32-bit window style value for GWL_STYLE / GWL_EXSTYLE.
+Func _W32_GetWindowLong($hWnd, $iIndex)
+    Local $aRet = DllCall("user32.dll", "long", "GetWindowLongW", "hwnd", $hWnd, "int", $iIndex)
+    If @error Then Return 0
+    Return $aRet[0]
+EndFunc   ;==>_W32_GetWindowLong
+
+; True if the window has an owner window (GetWindow with GW_OWNER <> 0).
+Func _W32_HasOwner($hWnd)
+    Local $aRet = DllCall("user32.dll", "hwnd", "GetWindow", "hwnd", $hWnd, "uint", $W32_GW_OWNER)
+    If @error Then Return False
+    Return $aRet[0] <> 0
+EndFunc   ;==>_W32_HasOwner
+
+; Returns the window class name or "".
+Func _W32_GetClassName($hWnd)
+    Local $aRet = DllCall("user32.dll", "int", "GetClassNameW", "hwnd", $hWnd, "wstr", "", "int", 256)
+    If @error Or $aRet[0] = 0 Then Return ""
+    Return $aRet[2]
+EndFunc   ;==>_W32_GetClassName
+
+; Returns the executable name (e.g. "firefox.exe") of the window's process or "".
+; Uses PROCESS_QUERY_LIMITED_INFORMATION, which also works for most elevated processes.
+Func _W32_GetProcessName($hWnd)
+    Local $iPid = WinGetProcess($hWnd)
+    If $iPid <= 0 Then Return ""
+    Local $aOpen = DllCall("kernel32.dll", "handle", "OpenProcess", _
+            "dword", $W32_PROCESS_QUERY_LIMITED_INFORMATION, "bool", False, "dword", $iPid)
+    If @error Or $aOpen[0] = 0 Then Return ""
+    Local $sPath = ""
+    Local $aRet = DllCall("kernel32.dll", "bool", "QueryFullProcessImageNameW", _
+            "handle", $aOpen[0], "dword", 0, "wstr", "", "dword*", 4096)
+    If Not @error And $aRet[0] Then $sPath = $aRet[3]
+    DllCall("kernel32.dll", "bool", "CloseHandle", "handle", $aOpen[0])
+    Return StringRegExpReplace($sPath, "^.*\\", "")
+EndFunc   ;==>_W32_GetProcessName
+
+; =============================================================================
+; Geometry
+; =============================================================================
+
+; Outer window rectangle (includes the invisible resize borders on Windows 10/11).
+; Returns [x, y, w, h] or sets @error.
+Func _W32_GetWindowRect($hWnd)
+    Local $tRect = DllStructCreate($W32_tagRECT)
+    Local $aRet = DllCall("user32.dll", "bool", "GetWindowRect", "hwnd", $hWnd, "struct*", $tRect)
+    If @error Or Not $aRet[0] Then Return SetError(1, 0, 0)
+    Return __W32_RectToXYWH($tRect)
+EndFunc   ;==>_W32_GetWindowRect
+
+; Visible window rectangle as drawn by DWM (DWMWA_EXTENDED_FRAME_BOUNDS).
+; Returns [x, y, w, h] or sets @error.
+Func _W32_GetExtendedFrameBounds($hWnd)
+    Local $tRect = DllStructCreate($W32_tagRECT)
+    Local $aRet = DllCall("dwmapi.dll", "long", "DwmGetWindowAttribute", "hwnd", $hWnd, _
+            "dword", $W32_DWMWA_EXTENDED_FRAME_BOUNDS, "struct*", $tRect, "dword", DllStructGetSize($tRect))
+    If @error Or $aRet[0] <> 0 Then Return SetError(1, 0, 0)
+    Return __W32_RectToXYWH($tRect)
+EndFunc   ;==>_W32_GetExtendedFrameBounds
+
+; True if DWM reports the window as cloaked (hidden UWP frames, other virtual desktops, ...).
+Func _W32_IsCloaked($hWnd)
+    Local $tValue = DllStructCreate("dword Value")
+    Local $aRet = DllCall("dwmapi.dll", "long", "DwmGetWindowAttribute", "hwnd", $hWnd, _
+            "dword", $W32_DWMWA_CLOAKED, "struct*", $tValue, "dword", DllStructGetSize($tValue))
+    If @error Or $aRet[0] <> 0 Then Return False
+    Return DllStructGetData($tValue, "Value") <> 0
+EndFunc   ;==>_W32_IsCloaked
+
+; Moves/resizes a window. Returns True on success.
+Func _W32_SetWindowPos($hWnd, $iX, $iY, $iW, $iH, $iFlags)
+    Local $aRet = DllCall("user32.dll", "bool", "SetWindowPos", "hwnd", $hWnd, "hwnd", 0, _
+            "int", $iX, "int", $iY, "int", $iW, "int", $iH, "uint", $iFlags)
+    If @error Then Return False
+    Return $aRet[0] <> 0
+EndFunc   ;==>_W32_SetWindowPos
+
+Func _W32_ShowWindow($hWnd, $iCmd)
+    Local $aRet = DllCall("user32.dll", "bool", "ShowWindow", "hwnd", $hWnd, "int", $iCmd)
+    If @error Then Return False
+    Return $aRet[0] <> 0
+EndFunc   ;==>_W32_ShowWindow
+
+; Work area of the primary monitor (screen without taskbar) as [x, y, w, h].
+Func _W32_GetPrimaryWorkArea()
+    Local $tRect = DllStructCreate($W32_tagRECT)
+    Local $aRet = DllCall("user32.dll", "bool", "SystemParametersInfoW", "uint", $W32_SPI_GETWORKAREA, _
+            "uint", 0, "struct*", $tRect, "uint", 0)
+    If @error Or Not $aRet[0] Then Return SetError(1, 0, 0)
+    Return __W32_RectToXYWH($tRect)
+EndFunc   ;==>_W32_GetPrimaryWorkArea
+
+; =============================================================================
+; Input / focus / process
+; =============================================================================
+
+; Current mouse position in physical screen coordinates as [x, y].
+Func _W32_GetCursorPos()
+    Local $tPoint = DllStructCreate($W32_tagPOINT)
+    Local $aRet = DllCall("user32.dll", "bool", "GetCursorPos", "struct*", $tPoint)
+    If @error Or Not $aRet[0] Then Return SetError(1, 0, 0)
+    Local $aPos[2] = [DllStructGetData($tPoint, "X"), DllStructGetData($tPoint, "Y")]
+    Return $aPos
+EndFunc   ;==>_W32_GetCursorPos
+
+Func _W32_GetForegroundWindow()
+    Local $aRet = DllCall("user32.dll", "hwnd", "GetForegroundWindow")
+    If @error Then Return 0
+    Return $aRet[0]
+EndFunc   ;==>_W32_GetForegroundWindow
+
+; Makes the process per-monitor DPI aware so that all coordinates are physical
+; pixels. Must be called before any window is created.
+Func _W32_EnableDpiAwareness()
+    Local $aRet = DllCall("user32.dll", "bool", "SetProcessDpiAwarenessContext", _
+            "int_ptr", $W32_DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
+    If Not @error And $aRet[0] Then Return True
+    ; Fallback for older systems: system DPI awareness.
+    $aRet = DllCall("user32.dll", "bool", "SetProcessDPIAware")
+    Return Not @error And $aRet[0] <> 0
+EndFunc   ;==>_W32_EnableDpiAwareness

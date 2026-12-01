@@ -1,0 +1,176 @@
+#include-once
+; =============================================================================
+; Hooks.au3
+; Event sources (no polling):
+;
+;  1. Shell hook: a hidden GUI window is registered with
+;     RegisterShellHookWindow and receives the "SHELLHOOK" message
+;     (HSHELL_WINDOWCREATED, _WINDOWDESTROYED, _WINDOWACTIVATED, _REDRAW).
+;
+;  2. WinEvent hooks (SetWinEventHook, WINEVENT_OUTOFCONTEXT):
+;       EVENT_SYSTEM_MOVESIZESTART/END   -> drag & drop / resize by mouse
+;       EVENT_SYSTEM_MINIMIZESTART/END   -> minimized windows leave the tiling
+;       EVENT_OBJECT_CLOAKED/UNCLOAKED   -> UWP windows becoming visible,
+;                                           virtual desktop switches
+;
+; The handlers do nothing but push an event into the queue (EventQueue.au3).
+; Everything else happens in the main loop.
+; =============================================================================
+
+#include <GUIConstantsEx.au3>
+
+; --- Shell hook codes -------------------------------------------------------------
+Global Const $HOOK_HSHELL_WINDOWCREATED = 1
+Global Const $HOOK_HSHELL_WINDOWDESTROYED = 2
+Global Const $HOOK_HSHELL_WINDOWACTIVATED = 4
+Global Const $HOOK_HSHELL_REDRAW = 6
+Global Const $HOOK_HSHELL_RUDEAPPACTIVATED = 0x8004 ; HSHELL_WINDOWACTIVATED | HSHELL_HIGHBIT
+Global Const $HOOK_HSHELL_FLASH = 0x8006            ; HSHELL_REDRAW | HSHELL_HIGHBIT
+
+; --- WinEvent constants -----------------------------------------------------------
+Global Const $HOOK_EVENT_SYSTEM_MOVESIZESTART = 0x000A
+Global Const $HOOK_EVENT_SYSTEM_MOVESIZEEND = 0x000B
+Global Const $HOOK_EVENT_SYSTEM_MINIMIZESTART = 0x0016
+Global Const $HOOK_EVENT_SYSTEM_MINIMIZEEND = 0x0017
+Global Const $HOOK_EVENT_OBJECT_CLOAKED = 0x8017
+Global Const $HOOK_EVENT_OBJECT_UNCLOAKED = 0x8018
+Global Const $HOOK_WINEVENT_OUTOFCONTEXT = 0x0000
+Global Const $HOOK_WINEVENT_SKIPOWNPROCESS = 0x0002
+Global Const $HOOK_OBJID_WINDOW = 0
+Global Const $HOOK_CHILDID_SELF = 0
+
+; --- State ----------------------------------------------------------------------
+Global $g_hHookGui = 0                 ; hidden receiver window for the shell hook
+Global $g_iShellHookMsg = 0            ; message id of "SHELLHOOK"
+Global $g_bShellHookRegistered = False
+Global $g_hWinEventCallback = 0        ; DllCallbackRegister handle
+Global $g_hWinEventHookSystem = 0      ; hook for MOVESIZE* .. MINIMIZE*
+Global $g_hWinEventHookCloak = 0       ; hook for OBJECT_CLOAKED / UNCLOAKED
+
+; -----------------------------------------------------------------------------
+; Installs all hooks. Returns False if an essential hook could not be created.
+; -----------------------------------------------------------------------------
+Func _Hooks_Init()
+    ; --- 1. Shell hook ---------------------------------------------------------
+    $g_hHookGui = GUICreate("TilingWM Shell Hook Receiver", 1, 1, -32000, -32000)
+    If $g_hHookGui = 0 Then
+        _LogError("Could not create the hidden shell hook window.")
+        Return False
+    EndIf
+
+    Local $aRet = DllCall("user32.dll", "uint", "RegisterWindowMessageW", "wstr", "SHELLHOOK")
+    If @error Or $aRet[0] = 0 Then
+        _LogError("RegisterWindowMessage('SHELLHOOK') failed.")
+        Return False
+    EndIf
+    $g_iShellHookMsg = $aRet[0]
+    GUIRegisterMsg($g_iShellHookMsg, "_Hooks_OnShellMessage")
+
+    $aRet = DllCall("user32.dll", "bool", "RegisterShellHookWindow", "hwnd", $g_hHookGui)
+    If @error Or Not $aRet[0] Then
+        _LogError("RegisterShellHookWindow failed.")
+        Return False
+    EndIf
+    $g_bShellHookRegistered = True
+
+    ; --- 2. WinEvent hooks -------------------------------------------------------
+    $g_hWinEventCallback = DllCallbackRegister("_Hooks_OnWinEvent", "none", "handle;dword;hwnd;long;long;dword;dword")
+    If $g_hWinEventCallback = 0 Then
+        _LogError("DllCallbackRegister for the WinEvent hook failed.")
+        Return False
+    EndIf
+
+    ; One hook for the whole range MOVESIZESTART (0x0A) .. MINIMIZEEND (0x17);
+    ; events in between that we do not need are ignored in the callback.
+    $g_hWinEventHookSystem = __Hooks_SetWinEventHook($HOOK_EVENT_SYSTEM_MOVESIZESTART, $HOOK_EVENT_SYSTEM_MINIMIZEEND)
+    If $g_hWinEventHookSystem = 0 Then
+        _LogError("SetWinEventHook (move/size/minimize) failed.")
+        Return False
+    EndIf
+
+    ; Cloak events are helpful but not essential.
+    $g_hWinEventHookCloak = __Hooks_SetWinEventHook($HOOK_EVENT_OBJECT_CLOAKED, $HOOK_EVENT_OBJECT_UNCLOAKED)
+    If $g_hWinEventHookCloak = 0 Then _LogWarn("SetWinEventHook (cloak) failed; UWP windows may be detected late.")
+
+    _LogInfo("Hooks installed (shell hook message 0x" & Hex($g_iShellHookMsg, 4) & ").")
+    Return True
+EndFunc   ;==>_Hooks_Init
+
+Func __Hooks_SetWinEventHook($iEventMin, $iEventMax)
+    Local $aRet = DllCall("user32.dll", "handle", "SetWinEventHook", _
+            "dword", $iEventMin, "dword", $iEventMax, _
+            "handle", 0, "ptr", DllCallbackGetPtr($g_hWinEventCallback), _
+            "dword", 0, "dword", 0, _
+            "dword", BitOR($HOOK_WINEVENT_OUTOFCONTEXT, $HOOK_WINEVENT_SKIPOWNPROCESS))
+    If @error Then Return 0
+    Return $aRet[0]
+EndFunc   ;==>__Hooks_SetWinEventHook
+
+; -----------------------------------------------------------------------------
+; Removes all hooks and frees the callback. Safe to call more than once and
+; after a partially failed _Hooks_Init().
+; -----------------------------------------------------------------------------
+Func _Hooks_Shutdown()
+    If $g_hWinEventHookSystem <> 0 Then
+        DllCall("user32.dll", "bool", "UnhookWinEvent", "handle", $g_hWinEventHookSystem)
+        $g_hWinEventHookSystem = 0
+    EndIf
+    If $g_hWinEventHookCloak <> 0 Then
+        DllCall("user32.dll", "bool", "UnhookWinEvent", "handle", $g_hWinEventHookCloak)
+        $g_hWinEventHookCloak = 0
+    EndIf
+    If $g_hWinEventCallback <> 0 Then
+        DllCallbackFree($g_hWinEventCallback)
+        $g_hWinEventCallback = 0
+    EndIf
+    If $g_bShellHookRegistered Then
+        DllCall("user32.dll", "bool", "DeregisterShellHookWindow", "hwnd", $g_hHookGui)
+        $g_bShellHookRegistered = False
+    EndIf
+    If $g_iShellHookMsg <> 0 Then
+        GUIRegisterMsg($g_iShellHookMsg, "")
+        $g_iShellHookMsg = 0
+    EndIf
+    If $g_hHookGui <> 0 Then
+        GUIDelete($g_hHookGui)
+        $g_hHookGui = 0
+    EndIf
+EndFunc   ;==>_Hooks_Shutdown
+
+; =============================================================================
+; Handlers - keep them minimal: translate and enqueue, nothing else.
+; =============================================================================
+
+Func _Hooks_OnShellMessage($hGui, $iMsg, $wParam, $lParam)
+    #forceref $hGui, $iMsg
+    Local $hWnd = HWnd($lParam)
+    Switch $wParam
+        Case $HOOK_HSHELL_WINDOWCREATED
+            _Queue_Push($EVT_WINDOW_CREATED, $hWnd)
+        Case $HOOK_HSHELL_WINDOWDESTROYED
+            _Queue_Push($EVT_WINDOW_DESTROYED, $hWnd)
+        Case $HOOK_HSHELL_WINDOWACTIVATED, $HOOK_HSHELL_RUDEAPPACTIVATED
+            _Queue_Push($EVT_WINDOW_ACTIVATED, $hWnd)
+        Case $HOOK_HSHELL_REDRAW, $HOOK_HSHELL_FLASH
+            _Queue_Push($EVT_WINDOW_REDRAW, $hWnd)
+    EndSwitch
+    Return $GUI_RUNDEFMSG
+EndFunc   ;==>_Hooks_OnShellMessage
+
+Func _Hooks_OnWinEvent($hHook, $iEvent, $hWnd, $iObjectId, $iChildId, $iThreadId, $iEventTime)
+    #forceref $hHook, $iThreadId, $iEventTime
+    ; Only events about the window itself, not about child objects.
+    If $iObjectId <> $HOOK_OBJID_WINDOW Or $iChildId <> $HOOK_CHILDID_SELF Then Return
+    Switch $iEvent
+        Case $HOOK_EVENT_SYSTEM_MOVESIZESTART
+            _Queue_Push($EVT_MOVESIZE_START, $hWnd)
+        Case $HOOK_EVENT_SYSTEM_MOVESIZEEND
+            _Queue_Push($EVT_MOVESIZE_END, $hWnd)
+        Case $HOOK_EVENT_SYSTEM_MINIMIZESTART
+            _Queue_Push($EVT_MINIMIZE_START, $hWnd)
+        Case $HOOK_EVENT_SYSTEM_MINIMIZEEND
+            _Queue_Push($EVT_MINIMIZE_END, $hWnd)
+        Case $HOOK_EVENT_OBJECT_CLOAKED, $HOOK_EVENT_OBJECT_UNCLOAKED
+            _Queue_Push($EVT_CLOAK_CHANGED, $hWnd)
+    EndSwitch
+EndFunc   ;==>_Hooks_OnWinEvent

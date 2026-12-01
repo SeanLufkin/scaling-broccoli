@@ -1,0 +1,103 @@
+#include-once
+; =============================================================================
+; Commands.au3
+; Hotkeys and user commands.
+;
+; Every hotkey from [Hotkeys] maps to an action name. The hotkey handler only
+; enqueues an $EVT_COMMAND event with the action name and the active window;
+; the main loop then calls the function "_Cmd_<Action>" via Call(). Adding a
+; new command therefore means: add a _Cmd_ function and a default hotkey in
+; $g_aHotkeys (Config.au3) - no dispatcher changes.
+; =============================================================================
+
+Global $g_oHotkeyMap = 0   ; key string -> action name
+
+; -----------------------------------------------------------------------------
+; Registers all configured hotkeys.
+; -----------------------------------------------------------------------------
+Func _Commands_RegisterHotkeys()
+    $g_oHotkeyMap = ObjCreate("Scripting.Dictionary")
+    $g_oHotkeyMap.CompareMode = 1
+    Local $sAction, $sKey
+    For $i = 0 To UBound($g_aHotkeys) - 1
+        $sAction = $g_aHotkeys[$i][0]
+        $sKey = $g_aHotkeys[$i][1]
+        If $sKey = "" Then
+            _LogInfo("Hotkey for " & $sAction & " is disabled.")
+            ContinueLoop
+        EndIf
+        If $g_oHotkeyMap.Exists($sKey) Then
+            _LogWarn("Hotkey " & $sKey & " is assigned twice; ignoring it for " & $sAction & ".")
+            ContinueLoop
+        EndIf
+        If HotKeySet($sKey, "_Commands_OnHotkey") Then
+            $g_oHotkeyMap.Item($sKey) = $sAction
+            _LogDebug("Hotkey " & $sKey & " -> " & $sAction)
+        Else
+            _LogWarn("Could not register hotkey " & $sKey & " for " & $sAction & " (already used by another program?).")
+        EndIf
+    Next
+EndFunc   ;==>_Commands_RegisterHotkeys
+
+Func _Commands_UnregisterHotkeys()
+    If Not IsObj($g_oHotkeyMap) Then Return
+    Local $aKeys = $g_oHotkeyMap.Keys()
+    For $sKey In $aKeys
+        HotKeySet($sKey)
+    Next
+    $g_oHotkeyMap.RemoveAll()
+EndFunc   ;==>_Commands_UnregisterHotkeys
+
+; Hotkey handler: enqueue only, the work is done in the main loop.
+Func _Commands_OnHotkey()
+    If Not IsObj($g_oHotkeyMap) Or Not $g_oHotkeyMap.Exists(@HotKeyPressed) Then Return
+    _Queue_Push($EVT_COMMAND, _W32_GetForegroundWindow(), $g_oHotkeyMap.Item(@HotKeyPressed))
+EndFunc   ;==>_Commands_OnHotkey
+
+; Executes a command by name (called from the main loop).
+Func _Commands_Execute($sAction, $hWnd)
+    Call("_Cmd_" & $sAction, $hWnd)
+    If @error = 0xDEAD And @extended = 0xBEEF Then _LogError("Unknown command: " & $sAction)
+EndFunc   ;==>_Commands_Execute
+
+; =============================================================================
+; Commands. Signature: _Cmd_<Action>($hWnd) where $hWnd is the window that was
+; active when the hotkey was pressed.
+; =============================================================================
+
+Func _Cmd_MoveLeft($hWnd)
+    _Core_MoveInOrder($hWnd, -1)
+EndFunc   ;==>_Cmd_MoveLeft
+
+Func _Cmd_MoveRight($hWnd)
+    _Core_MoveInOrder($hWnd, 1)
+EndFunc   ;==>_Cmd_MoveRight
+
+Func _Cmd_ToggleFloat($hWnd)
+    _Core_ToggleFloat($hWnd)
+EndFunc   ;==>_Cmd_ToggleFloat
+
+Func _Cmd_NextLayout($hWnd)
+    #forceref $hWnd
+    _Core_NextLayout()
+    TraySetToolTip("TilingWM - " & _Layout_GetName($g_iLayoutIndex))
+    _Core_Relayout()
+EndFunc   ;==>_Cmd_NextLayout
+
+Func _Cmd_Retile($hWnd)
+    #forceref $hWnd
+    _LogInfo("Manual retile requested.")
+    _Core_FullRescan()
+    _Core_Relayout()
+EndFunc   ;==>_Cmd_Retile
+
+Func _Cmd_DumpState($hWnd)
+    #forceref $hWnd
+    _Core_DumpState()
+EndFunc   ;==>_Cmd_DumpState
+
+Func _Cmd_Quit($hWnd)
+    #forceref $hWnd
+    _LogInfo("Quit requested.")
+    $g_bRunning = False
+EndFunc   ;==>_Cmd_Quit

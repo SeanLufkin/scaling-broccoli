@@ -1,1 +1,205 @@
-  
+# TilingWM
+
+A dynamic tiling window manager for Windows 11, written in AutoIt.
+
+TilingWM automatically arranges all suitable top-level windows on the work area
+of the primary monitor (the screen without the taskbar). It reacts to windows
+being opened, closed, minimized and restored through Windows hooks (no
+polling), and lets you rearrange windows by mouse (drag & drop) or by hotkey.
+
+Version 1 scope: primary monitor, Fibonacci layout, floating windows (manual
+and by rule), drag & drop and hotkey reordering. The data structures are
+already prepared for multiple monitors, workspaces, more layouts and a drop
+preview.
+
+## Requirements
+
+- Windows 11 (Windows 10 works as well)
+- [AutoIt](https://www.autoitscript.com/) 3.3.16.x, run as 64-bit
+  (`AutoIt3_x64.exe`, or compile with `#AutoIt3Wrapper_UseX64=y`, which is set
+  in the main script)
+
+## Getting started
+
+1. Clone or copy this folder.
+2. Start `TilingWM.au3` (double click, or right click → *Run Script (x64)*),
+   or compile it with Aut2Exe / SciTE (`F7`) and run `TilingWM.exe`.
+3. On the first start `TilingWM.ini` is created next to the script with
+   default values. `TilingWM.example.ini` shows the same content.
+4. All visible application windows are tiled immediately.
+5. Quit with `Ctrl+Alt+Q` or via the AutoIt tray icon → *Exit*.
+
+Windows of elevated programs (started "as administrator") cannot be moved by a
+non-elevated process. TilingWM logs a warning and leaves them floating. Run
+TilingWM itself as administrator if you want to tile those windows too.
+
+## Default hotkeys
+
+| Hotkey               | Action        | Description                                                     |
+|----------------------|---------------|-----------------------------------------------------------------|
+| `Ctrl+Alt+Left`      | `MoveLeft`    | Swap the active window with its previous neighbour in the order |
+| `Ctrl+Alt+Right`     | `MoveRight`   | Swap the active window with its next neighbour in the order     |
+| `Ctrl+Alt+F`         | `ToggleFloat` | Toggle the active window between tiled and floating             |
+| `Ctrl+Alt+Space`     | `NextLayout`  | Switch to the next registered layout                            |
+| `Ctrl+Alt+R`         | `Retile`      | Rescan all windows and re-apply the layout                      |
+| `Ctrl+Alt+D`         | `DumpState`   | Write the internal state to the log (debugging)                 |
+| `Ctrl+Alt+Q`         | `Quit`        | Exit TilingWM (all hooks are removed cleanly)                   |
+
+Hotkeys are configured in the `[Hotkeys]` section using AutoIt `HotKeySet`
+syntax: `^` = Ctrl, `!` = Alt, `+` = Shift, `#` = Win. An empty value disables
+a hotkey.
+
+## Mouse
+
+- **Drag & drop:** drag a tiled window by its title bar and release the mouse
+  over another tile: the two windows swap places. What counts is the **mouse
+  position**, not the window position. Released over its own tile or outside
+  any tile, the window simply snaps back.
+- While a window is being dragged, the layout never moves it.
+- **Resizing** a tiled window with the mouse snaps it back to its tile
+  (version 1 has no resizable splits).
+
+## Configuration (`TilingWM.ini`)
+
+```ini
+[General]
+Layout=fibonacci      ; layout at startup
+Gap=8                 ; pixels between adjacent tiles
+OuterGap=8            ; pixels between tiles and the screen edge
+DebounceMs=120        ; quiet time before a burst of events triggers one re-layout
+DebounceMaxMs=500     ; maximum delay of a re-layout while events keep arriving
+RestoreOnExit=0       ; 1 = move tiled windows back to their original place on exit
+Debug=0               ; 1 = verbose DEBUG logging
+LogFile=              ; e.g. TilingWM.log; empty = console only
+```
+
+(Inline comments are shown here for documentation only. In the real INI file,
+comments must be on their own line starting with `;`.)
+
+### Rules
+
+Each rule is its own section named `[Rule.<something>]`. Rules are evaluated
+from top to bottom; the first match wins.
+
+```ini
+[Rule.firefox]
+Process=firefox.exe
+Class=MozillaWindowClass
+Action=float
+```
+
+- `Process` – executable name; `Class` – window class name.
+- Matching is case-insensitive. `*` and `?` are wildcards; without wildcards
+  the comparison is exact. An empty field matches everything, but at least one
+  of the two must be set.
+- Window titles are deliberately **not** used, because they change constantly.
+- `Action`:
+  - `float` – never tile; the window stays where you put it
+  - `tile` – tile even if the window looks like a tool window, dialog or popup
+  - `ignore` – do not manage the window at all
+
+Tip: press `Ctrl+Alt+D` with `Debug=1` to see process and class names of all
+managed windows in the log, or use the *AutoIt Window Info* tool.
+
+## Which windows are tiled?
+
+A window is tiled only if all of these conditions hold (`_Filter_Check` /
+`_IsTileable` in `lib/Filter.au3`):
+
+- visible and not minimized
+- top-level window without owner (`GetWindow(GW_OWNER) = 0`), not a child
+- has a title
+- not cloaked (`DWMWA_CLOAKED`) – excludes hidden UWP frames and windows on
+  other virtual desktops
+- not a window of TilingWM itself, not a shell window (taskbar, desktop, start
+  menu, tooltips, …)
+- not a tool window, no-activate window, dialog (`#32770`) or caption-less
+  popup – unless a `tile` rule matches
+- not floating (manually toggled or by a `float` rule)
+
+## Logging and debugging
+
+Log lines go to the console (visible when the script is run from SciTE) and,
+if `LogFile` is set, to that file. `Debug=1` adds detailed messages about every
+event, filter decision and layout pass. `Ctrl+Alt+D` dumps the window model,
+the tiling order and the last computed tiles.
+
+`tests/Tests.au3` contains unit tests for the side-effect free parts (layout
+calculation, gaps, rule matching). Run it like any AutoIt script.
+
+## Architecture
+
+```
+TilingWM.au3          main script: startup, main loop, shutdown
+lib/
+  Log.au3             logging (console / file)
+  Win32.au3           thin DllCall wrappers (user32, dwmapi, kernel32)
+  Config.au3          INI reading, defaults, default file creation
+  EventQueue.au3      ring buffer between callbacks and the main loop
+  WindowModel.au3     window dictionary + order array            (detection)
+  Filter.au3          tileability filter + rules                 (detection)
+  Hooks.au3           shell hook + WinEvent hooks                (detection)
+  Layouts.au3         layout registry + pure layout functions    (layout)
+  WorkArea.au3        work area per monitor                      (layout input)
+  Apply.au3           moving windows, Windows 11 frame correction (apply)
+  Core.au3            glue: events -> model -> layout -> apply, drag & drop
+  Commands.au3        hotkeys and _Cmd_* command functions
+tests/Tests.au3       unit tests for pure functions
+```
+
+The three layers only communicate through plain data:
+
+1. **Detection** produces the window model (`$g_oWindows`, a
+   `Scripting.Dictionary` keyed by window handle) and the order array
+   (`$g_aOrder`) of tiled windows.
+2. **Layout** receives a work-area rectangle `[x, y, w, h]` and a window count
+   and returns a 2D array of rectangles. It knows nothing about windows.
+3. **Apply** moves the n-th window of the order to the n-th rectangle.
+
+Event flow: hook callbacks and hotkeys only push events into a queue. The main
+loop drains the queue, updates the model, and triggers a **debounced**
+re-layout, so a burst of events (e.g. an application opening several windows)
+results in a single layout pass. This also avoids reentrancy problems.
+
+Windows 11 draws invisible resize borders around windows. `Apply.au3` measures
+them by comparing `GetWindowRect` with `DWMWA_EXTENDED_FRAME_BOUNDS` and
+enlarges the target rectangle accordingly, so tiles line up exactly. The
+process is per-monitor DPI aware, so all coordinates are physical pixels.
+
+## Adding a new layout
+
+1. Write a pure function in `lib/Layouts.au3` with the standard signature. It
+   receives the usable area (outer gap already removed) and the number of
+   windows (always ≥ 1), and returns a `[$iCount][4]` array of touching
+   rectangles. Inner gaps are applied automatically afterwards.
+
+   ```autoit
+   ; Monocle: every window covers the whole area.
+   Func _Layout_Monocle($aArea, $iCount)
+       Local $aRects[$iCount][4]
+       For $i = 0 To $iCount - 1
+           _Layout_SetRect($aRects, $i, $aArea[0], $aArea[1], $aArea[2], $aArea[3])
+       Next
+       Return $aRects
+   EndFunc
+   ```
+
+2. Register it in `_Layout_RegisterBuiltins()`:
+
+   ```autoit
+   _Layout_Register("monocle", "_Layout_Monocle")
+   ```
+
+3. Done. Select it with `Layout=monocle` in `[General]`, or cycle to it with
+   `Ctrl+Alt+Space`. The core never needs to change: layouts are resolved by
+   name and called via `Call()`.
+
+Optionally add a test for the new function to `tests/Tests.au3`.
+
+## Not part of version 1
+
+Multiple monitors, virtual workspaces, a drop preview while dragging, a
+graphical configuration window, and layouts other than Fibonacci. The model
+already contains `Monitor` and `Workspace` fields, `_WorkArea_Get()` takes a
+monitor index, and the last computed tiles are kept in `$g_aLastTiles` for a
+future preview.

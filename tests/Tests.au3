@@ -1,0 +1,115 @@
+#AutoIt3Wrapper_UseX64=y
+; =============================================================================
+; Tests.au3 - unit tests for the side-effect free parts of TilingWM:
+; layout calculation, gap handling and rule matching.
+; Run it like the main script; the results are written to the console and
+; shown in a message box. No windows are moved.
+; =============================================================================
+
+Opt("MustDeclareVars", 1)
+
+#include "..\lib\Log.au3"
+#include "..\lib\Win32.au3"
+#include "..\lib\WindowModel.au3"
+#include "..\lib\Filter.au3"
+#include "..\lib\Layouts.au3"
+
+Global $g_iPassed = 0, $g_iFailed = 0
+
+_Layout_RegisterBuiltins()
+_Test_Fibonacci()
+_Test_Gaps()
+_Test_Registry()
+_Test_Rules()
+_Test_Filter()
+
+Global $sSummary = $g_iPassed & " passed, " & $g_iFailed & " failed"
+ConsoleWrite($sSummary & @CRLF)
+MsgBox(($g_iFailed = 0 ? 64 : 16), "TilingWM tests", $sSummary)
+Exit ($g_iFailed = 0 ? 0 : 1)
+
+Func _Assert($bCondition, $sName)
+    If $bCondition Then
+        $g_iPassed += 1
+    Else
+        $g_iFailed += 1
+        ConsoleWrite("FAIL: " & $sName & @CRLF)
+    EndIf
+EndFunc   ;==>_Assert
+
+Func _AssertRect($aRects, $iRow, $iX, $iY, $iW, $iH, $sName)
+    _Assert($aRects[$iRow][0] = $iX And $aRects[$iRow][1] = $iY And $aRects[$iRow][2] = $iW And $aRects[$iRow][3] = $iH, _
+            $sName & " (got " & $aRects[$iRow][0] & "," & $aRects[$iRow][1] & " " & $aRects[$iRow][2] & "x" & $aRects[$iRow][3] & ")")
+EndFunc   ;==>_AssertRect
+
+Func _Test_Fibonacci()
+    Local $aArea[4] = [0, 0, 1000, 800]
+    Local $a = _Layout_Fibonacci($aArea, 1)
+    _AssertRect($a, 0, 0, 0, 1000, 800, "fib 1 window fills area")
+
+    $a = _Layout_Fibonacci($aArea, 2)
+    _AssertRect($a, 0, 0, 0, 500, 800, "fib 2: first left half")
+    _AssertRect($a, 1, 500, 0, 500, 800, "fib 2: second right half")
+
+    $a = _Layout_Fibonacci($aArea, 4)
+    _AssertRect($a, 0, 0, 0, 500, 800, "fib 4: #1 left")
+    _AssertRect($a, 1, 500, 0, 500, 400, "fib 4: #2 top right")
+    _AssertRect($a, 2, 500, 400, 250, 400, "fib 4: #3 bottom right, left part")
+    _AssertRect($a, 3, 750, 400, 250, 400, "fib 4: #4 remaining space")
+
+    ; Odd sizes: no pixel may be lost.
+    Local $aOdd[4] = [10, 20, 1001, 801]
+    $a = _Layout_Fibonacci($aOdd, 3)
+    _Assert($a[0][2] + $a[1][2] = 1001, "fib odd width covers area")
+    _Assert($a[1][3] + $a[2][3] = 801, "fib odd height covers area")
+EndFunc   ;==>_Test_Fibonacci
+
+Func _Test_Gaps()
+    Local $aWork[4] = [0, 0, 1000, 800]
+    Local $iFib = _Layout_Find("fibonacci")
+    Local $a = _Layout_Compute($iFib, $aWork, 2, 10, 5)
+    _Assert(Not @error, "compute without error")
+    _AssertRect($a, 0, 5, 5, 490, 790, "gap: left tile")
+    _AssertRect($a, 1, 505, 5, 490, 790, "gap: right tile")
+    _Assert($a[1][0] - ($a[0][0] + $a[0][2]) = 10, "gap: exactly 10 px between tiles")
+
+    _Layout_Compute($iFib, $aWork, 0, 10, 5)
+    _Assert(@error = 1, "compute with 0 windows fails")
+EndFunc   ;==>_Test_Gaps
+
+Func _Test_Registry()
+    _Assert(_Layout_Find("fibonacci") >= 0, "fibonacci registered")
+    _Assert(_Layout_Find("FIBONACCI") >= 0, "layout lookup is case-insensitive")
+    _Assert(_Layout_Find("does-not-exist") = -1, "unknown layout")
+    _Assert(Not _Layout_Register("fibonacci", "_Layout_Fibonacci"), "duplicate registration rejected")
+    _Layout_Register("broken", "_Layout_DoesNotExist")
+    Local $aWork[4] = [0, 0, 100, 100]
+    _Layout_Compute(_Layout_Find("broken"), $aWork, 1, 0, 0)
+    _Assert(@error = 2, "missing layout function detected")
+EndFunc   ;==>_Test_Registry
+
+Func _Test_Rules()
+    _Assert(_Rules_WildcardMatch("firefox.exe", "FireFox.EXE"), "exact, case-insensitive")
+    _Assert(Not _Rules_WildcardMatch("firefox.exe", "firefox"), "exact needs full match")
+    _Assert(_Rules_WildcardMatch("firefox.exe", "fire*"), "wildcard *")
+    _Assert(_Rules_WildcardMatch("notepad.exe", "notepa?.exe"), "wildcard ?")
+    _Assert(Not _Rules_WildcardMatch("notepadXexe", "notepad.exe"), "dot is literal")
+    _Assert(_Rules_WildcardMatch("anything", ""), "empty pattern matches all")
+
+    _Rules_Clear()
+    _Assert(Not _Rules_Add("", "", "float"), "rule without process and class rejected")
+    _Assert(Not _Rules_Add("a.exe", "", "explode"), "invalid action rejected")
+    _Rules_Add("firefox.exe", "", "float")
+    _Rules_Add("*", "ConsoleWindowClass", "tile")
+    _Assert(_Rules_Match("Firefox.exe", "MozillaWindowClass") = "float", "process rule matches")
+    _Assert(_Rules_Match("cmd.exe", "ConsoleWindowClass") = "tile", "class rule matches")
+    _Assert(_Rules_Match("notepad.exe", "Notepad") = "", "no rule matches")
+    _Rules_Clear()
+EndFunc   ;==>_Test_Rules
+
+Func _Test_Filter()
+    _Model_Init()
+    _Assert(_Filter_Check(HWnd(0)) <> "", "null handle is not tileable")
+    _Assert(_Filter_IsShellClass("Shell_TrayWnd"), "taskbar is a shell window")
+    _Assert(Not _Filter_IsShellClass("Notepad"), "notepad is not a shell window")
+EndFunc   ;==>_Test_Filter
