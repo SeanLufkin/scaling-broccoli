@@ -611,6 +611,22 @@ Func _Core_Describe($hWnd)
             StringLeft(_Model_Get($hWnd, "Title"), 60) & """"
 EndFunc   ;==>_Core_Describe
 
+; Raw Win32/DWM state of a window, for diagnostics (DumpState).
+Func _Core_DescribeWindowState($hWnd)
+    Local $sState = String($hWnd) & " " & _Model_Get($hWnd, "State") & ": exists=" & _W32_IsWindow($hWnd)
+    If Not _W32_IsWindow($hWnd) Then Return $sState
+    $sState &= " visible=" & _W32_IsWindowVisible($hWnd) & " minimized=" & _W32_IsIconic($hWnd) & _
+            " maximized=" & _W32_IsZoomed($hWnd) & " cloaked=" & _W32_IsCloaked($hWnd) & _
+            " alpha=" & _W32_GetLayeredAlpha($hWnd) & _
+            " style=0x" & Hex(_W32_GetWindowLong($hWnd, $W32_GWL_STYLE), 8) & _
+            " exstyle=0x" & Hex(_W32_GetWindowLong($hWnd, $W32_GWL_EXSTYLE), 8)
+    Local $aRect = _W32_GetWindowRect($hWnd)
+    If IsArray($aRect) Then $sState &= " rect=" & $aRect[0] & "," & $aRect[1] & " " & $aRect[2] & "x" & $aRect[3]
+    Local $aFrame = _W32_GetExtendedFrameBounds($hWnd)
+    If IsArray($aFrame) Then $sState &= " frame=" & $aFrame[0] & "," & $aFrame[1] & " " & $aFrame[2] & "x" & $aFrame[3]
+    Return $sState & " title=""" & StringLeft(WinGetTitle($hWnd), 40) & """"
+EndFunc   ;==>_Core_DescribeWindowState
+
 ; Description from live window data (for windows not in the model).
 Func _Core_DescribeLive($hWnd)
     Return String($hWnd) & " [" & _W32_GetProcessName($hWnd) & " | " & _W32_GetClassName($hWnd) & "] """ & _
@@ -629,6 +645,11 @@ Func _Core_DumpState()
     For $sKey In $aKeys
         $hWnd = _Model_KeyToHwnd($sKey)
         If _Model_IsFloating($hWnd) Then _LogInfo("  floating (" & _Model_Get($hWnd, "StateSource") & ") " & _Core_Describe($hWnd))
+    Next
+    ; Detailed window state, to find out how an application hides a window.
+    For $sKey In $aKeys
+        $hWnd = _Model_KeyToHwnd($sKey)
+        _LogInfo("  detail " & _Core_DescribeWindowState($hWnd))
     Next
     For $i = 0 To $g_iLastTileCount - 1
         _LogInfo("  tile[" & $i & "] " & $g_aLastTiles[$i][1] & "," & $g_aLastTiles[$i][2] & " " & _

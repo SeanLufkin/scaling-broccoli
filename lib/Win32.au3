@@ -258,6 +258,17 @@ Func _W32_GetCursorPos()
     Return $aPos
 EndFunc   ;==>_W32_GetCursorPos
 
+; Opacity of a layered window: 0..255, or -1 if the window is not layered or
+; uses no alpha value. (Some apps "hide" windows by making them transparent.)
+Func _W32_GetLayeredAlpha($hWnd)
+    If Not BitAND(_W32_GetWindowLong($hWnd, $W32_GWL_EXSTYLE), 0x00080000) Then Return -1 ; WS_EX_LAYERED
+    Local $aRet = DllCall("user32.dll", "bool", "GetLayeredWindowAttributes", "hwnd", $hWnd, _
+            "dword*", 0, "byte*", 0, "dword*", 0)
+    If @error Or Not $aRet[0] Then Return -1
+    If Not BitAND($aRet[4], 0x2) Then Return -1 ; LWA_ALPHA not set
+    Return $aRet[3]
+EndFunc   ;==>_W32_GetLayeredAlpha
+
 ; True while the primary mouse button is held down. GetAsyncKeyState reads the
 ; physical buttons, so for swapped buttons (left-handed setting) the right
 ; button is the primary one.
