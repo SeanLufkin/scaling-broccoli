@@ -15,10 +15,11 @@ Global $g_oHotkeyMap = 0   ; key string -> action name
 ; -----------------------------------------------------------------------------
 ; Registers all configured hotkeys.
 ; -----------------------------------------------------------------------------
+; Returns a text listing the hotkeys that could not be registered ("" = all OK).
 Func _Commands_RegisterHotkeys()
     $g_oHotkeyMap = ObjCreate("Scripting.Dictionary")
     $g_oHotkeyMap.CompareMode = 1
-    Local $sAction, $sKey
+    Local $sAction, $sKey, $sFailed = ""
     For $i = 0 To UBound($g_aHotkeys) - 1
         $sAction = $g_aHotkeys[$i][0]
         $sKey = $g_aHotkeys[$i][1]
@@ -35,9 +36,21 @@ Func _Commands_RegisterHotkeys()
             _LogDebug("Hotkey " & $sKey & " -> " & $sAction)
         Else
             _LogWarn("Could not register hotkey " & $sKey & " for " & $sAction & " (already used by another program?).")
+            $sFailed &= $sKey & " (" & $sAction & ")" & @CRLF
         EndIf
     Next
+    Return $sFailed
 EndFunc   ;==>_Commands_RegisterHotkeys
+
+; Registers the hotkeys and shows a tray notification for the ones that are
+; already taken by another program, so the user notices without the log.
+Func _Commands_RegisterHotkeysAndNotify()
+    Local $sFailed = _Commands_RegisterHotkeys()
+    If $sFailed <> "" Then
+        TrayTip("TilingWM: hotkeys not available", "Already used by another program:" & @CRLF & $sFailed & _
+                "Choose other keys in the settings (double click the tray icon).", 10, 2)
+    EndIf
+EndFunc   ;==>_Commands_RegisterHotkeysAndNotify
 
 Func _Commands_UnregisterHotkeys()
     If Not IsObj($g_oHotkeyMap) Then Return
@@ -112,7 +125,7 @@ Func _Cmd_ReloadConfig($hWnd)
     _LogInfo("Reloading settings.")
     _Commands_UnregisterHotkeys()
     _Config_Load()
-    _Commands_RegisterHotkeys()
+    _Commands_RegisterHotkeysAndNotify()
     _Core_SelectLayout($g_sLayoutName)
     _Core_ReapplyRules()
     _Core_FullRescan() ; windows that a changed rule now allows

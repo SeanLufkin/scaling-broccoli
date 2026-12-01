@@ -46,7 +46,7 @@ Global Const $CFG_HOTKEY_DEFAULTS[7][3] = [ _
         ["MoveLeft", "^!{LEFT}", "Move window left in the order"], _
         ["MoveRight", "^!{RIGHT}", "Move window right in the order"], _
         ["ToggleFloat", "^!f", "Toggle floating"], _
-        ["NextLayout", "^!{SPACE}", "Next layout"], _
+        ["NextLayout", "^!{PGDN}", "Next layout"], _
         ["Retile", "^!r", "Rescan and re-tile"], _
         ["DumpState", "^!d", "Write state to the log"], _
         ["Quit", "^!q", "Quit TilingWM"]]

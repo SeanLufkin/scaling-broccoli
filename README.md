@@ -42,7 +42,7 @@ you want to tile those windows too.
 | `Ctrl+Alt+Left`      | `MoveLeft`    | Swap the active window with its previous neighbour in the order |
 | `Ctrl+Alt+Right`     | `MoveRight`   | Swap the active window with its next neighbour in the order     |
 | `Ctrl+Alt+F`         | `ToggleFloat` | Toggle the active window between tiled and floating             |
-| `Ctrl+Alt+Space`     | `NextLayout`  | Switch to the next registered layout                            |
+| `Ctrl+Alt+PageDown`  | `NextLayout`  | Switch to the next registered layout                            |
 | `Ctrl+Alt+R`         | `Retile`      | Rescan all windows, retry unmovable ones, re-apply the layout   |
 | `Ctrl+Alt+D`         | `DumpState`   | Write the internal state to the log (debugging)                 |
 | `Ctrl+Alt+Q`         | `Quit`        | Exit TilingWM (all hooks are removed cleanly)                   |
@@ -50,6 +50,10 @@ you want to tile those windows too.
 Hotkeys are configured in the `[Hotkeys]` section using AutoIt `HotKeySet`
 syntax: `^` = Ctrl, `!` = Alt, `+` = Shift, `#` = Win. An empty value disables
 a hotkey.
+
+If a key combination is already taken by another program, TilingWM cannot
+register it. It then shows a notification at the tray icon (and writes a
+warning to the log); choose a different combination in the settings window.
 
 ## Mouse
 
@@ -255,7 +259,7 @@ process is per-monitor DPI aware, so all coordinates are physical pixels.
    ```
 
 3. Done. Select it with `Layout=monocle` in `[General]`, or cycle to it with
-   `Ctrl+Alt+Space`. The core never needs to change: layouts are resolved by
+   `Ctrl+Alt+PageDown`. The core never needs to change: layouts are resolved by
    name and called via `Call()`.
 
 Optionally add a test for the new function to `tests/Tests.au3`.

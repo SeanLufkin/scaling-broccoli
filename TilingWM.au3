@@ -66,8 +66,8 @@ Func _Main()
     _Core_SelectLayout($g_sLayoutName)
 
     If Not _Hooks_Init() Then _Main_Fatal("Could not install the window hooks. See the log for details.")
-    _Commands_RegisterHotkeys()
     _Tray_Init()
+    _Commands_RegisterHotkeysAndNotify() ; after the tray icon exists (notifications)
 
     ; Capture the current state once, then react to events only.
     _Core_FullRescan()
