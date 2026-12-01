@@ -512,22 +512,52 @@ EndFunc   ;==>_Core_OnDragEnd
 ; Order manipulation / floating
 ; =============================================================================
 
-; Swaps a window with its nearest present neighbour in the order (-1 / +1).
-Func _Core_MoveInOrder($hWnd, $iDirection)
-    Local $iFrom = _Order_IndexOf($hWnd)
-    If $iFrom < 0 Then
-        _LogDebug("MoveInOrder: active window is not tiled.")
+; -----------------------------------------------------------------------------
+; Swaps the active window with the neighbouring tile in a direction ("left",
+; "right", "up", "down"). Like the focus hotkeys, the neighbour is found
+; geometrically, so "right" is the window that is really to the right on the
+; screen, in every layout. The two windows swap their places in the order;
+; the focus stays on the moved window.
+; -----------------------------------------------------------------------------
+Func _Core_MoveDirection($hWnd, $sDirection)
+    Local $iSource = _Core_FindTileIndex($hWnd)
+    If $iSource < 0 Then
+        _LogDebug("Move " & $sDirection & ": active window has no tile.")
         Return
     EndIf
-    Local $iTo = $iFrom + $iDirection
-    While $iTo >= 0 And $iTo < _Order_Count()
-        If _Core_GetsTile(_Order_Get($iTo)) Then ExitLoop
-        $iTo += $iDirection
-    WEnd
-    If $iTo < 0 Or $iTo >= _Order_Count() Then Return
-    _Order_Swap($iFrom, $iTo)
-    _Core_Relayout()
-EndFunc   ;==>_Core_MoveInOrder
+    Local $iTarget = _Layout_FindNeighbor(_Core_LastTileRects(), $g_iLastTileCount, $iSource, $sDirection)
+    If $iTarget < 0 Then
+        _LogDebug("Move " & $sDirection & ": no window in that direction.")
+        Return
+    EndIf
+    Local $hTarget = $g_aLastTiles[$iTarget][0]
+    If Not _Model_IsTiled($hTarget) Or Not _Core_GetsTile($hTarget) Then Return
+    If _Order_Swap(_Order_IndexOf($hWnd), _Order_IndexOf($hTarget)) Then
+        _LogInfo("Moved " & $sDirection & ": swapped " & _Core_Describe($hWnd) & " with " & _Core_Describe($hTarget))
+        _Core_Relayout()
+    EndIf
+EndFunc   ;==>_Core_MoveDirection
+
+; Rectangles [n][4] of the last layout pass (for _Layout_FindNeighbor).
+Func _Core_LastTileRects()
+    Local $iCount = _Layout_Max(1, $g_iLastTileCount)
+    Local $aRects[$iCount][4]
+    For $i = 0 To $g_iLastTileCount - 1
+        For $j = 0 To 3
+            $aRects[$i][$j] = $g_aLastTiles[$i][$j + 1]
+        Next
+    Next
+    Return $aRects
+EndFunc   ;==>_Core_LastTileRects
+
+; Index of a window in the last layout pass, or -1.
+Func _Core_FindTileIndex($hWnd)
+    Local $sKey = _Model_Key($hWnd)
+    For $i = 0 To $g_iLastTileCount - 1
+        If _Model_Key($g_aLastTiles[$i][0]) = $sKey Then Return $i
+    Next
+    Return -1
+EndFunc   ;==>_Core_FindTileIndex
 
 ; -----------------------------------------------------------------------------
 ; Moves the focus to the neighbouring tile in a direction (issue #5). The
@@ -537,17 +567,9 @@ EndFunc   ;==>_Core_MoveInOrder
 ; -----------------------------------------------------------------------------
 Func _Core_FocusDirection($hActive, $sDirection)
     If $g_iLastTileCount = 0 Then Return
-    Local $aRects[$g_iLastTileCount][4], $iSource = -1
-    Local $sActiveKey = _Model_Key($hActive)
-    For $i = 0 To $g_iLastTileCount - 1
-        For $j = 0 To 3
-            $aRects[$i][$j] = $g_aLastTiles[$i][$j + 1]
-        Next
-        If _Model_Key($g_aLastTiles[$i][0]) = $sActiveKey Then $iSource = $i
-    Next
-
+    Local $iSource = _Core_FindTileIndex($hActive)
     Local $iTarget = 0
-    If $iSource >= 0 Then $iTarget = _Layout_FindNeighbor($aRects, $g_iLastTileCount, $iSource, $sDirection)
+    If $iSource >= 0 Then $iTarget = _Layout_FindNeighbor(_Core_LastTileRects(), $g_iLastTileCount, $iSource, $sDirection)
     If $iTarget < 0 Then
         _LogDebug("Focus " & $sDirection & ": no window in that direction.")
         Return

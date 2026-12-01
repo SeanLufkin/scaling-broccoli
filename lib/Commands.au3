@@ -97,12 +97,20 @@ Func _Cmd_FocusDown($hWnd)
 EndFunc   ;==>_Cmd_FocusDown
 
 Func _Cmd_MoveLeft($hWnd)
-    _Core_MoveInOrder($hWnd, -1)
+    _Core_MoveDirection($hWnd, "left")
 EndFunc   ;==>_Cmd_MoveLeft
 
 Func _Cmd_MoveRight($hWnd)
-    _Core_MoveInOrder($hWnd, 1)
+    _Core_MoveDirection($hWnd, "right")
 EndFunc   ;==>_Cmd_MoveRight
+
+Func _Cmd_MoveUp($hWnd)
+    _Core_MoveDirection($hWnd, "up")
+EndFunc   ;==>_Cmd_MoveUp
+
+Func _Cmd_MoveDown($hWnd)
+    _Core_MoveDirection($hWnd, "down")
+EndFunc   ;==>_Cmd_MoveDown
 
 Func _Cmd_ToggleFloat($hWnd)
     _Core_ToggleFloat($hWnd)

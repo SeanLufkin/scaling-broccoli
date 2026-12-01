@@ -59,13 +59,15 @@ Global $g_iBorderWidth = $CFG_DEFAULT_BORDERWIDTH  ; wide frame in px, 0 = thin 
 ; character can no longer be typed.
 ; Convention of tiling window managers: modifier + arrow moves the focus,
 ; modifier + Shift + arrow moves the window.
-Global Const $CFG_HOTKEY_DEFAULTS[11][3] = [ _
+Global Const $CFG_HOTKEY_DEFAULTS[13][3] = [ _
         ["FocusLeft", "^!{LEFT}", "Focus window to the left"], _
         ["FocusRight", "^!{RIGHT}", "Focus window to the right"], _
         ["FocusUp", "^!{UP}", "Focus window above"], _
         ["FocusDown", "^!{DOWN}", "Focus window below"], _
-        ["MoveLeft", "^!+{LEFT}", "Move window left in the order"], _
-        ["MoveRight", "^!+{RIGHT}", "Move window right in the order"], _
+        ["MoveLeft", "^!+{LEFT}", "Swap with window to the left"], _
+        ["MoveRight", "^!+{RIGHT}", "Swap with window to the right"], _
+        ["MoveUp", "^!+{UP}", "Swap with window above"], _
+        ["MoveDown", "^!+{DOWN}", "Swap with window below"], _
         ["ToggleFloat", "^!f", "Toggle floating"], _
         ["NextLayout", "^!l", "Next layout"], _
         ["Retile", "^!r", "Rescan and re-tile"], _

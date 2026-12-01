@@ -171,7 +171,7 @@ Func _Settings_CreateHotkeysTab()
     ReDim $g_aSetHotkeyInputs[$iHotkeyCount]
     Local $iY
     For $i = 0 To UBound($g_aHotkeys) - 1
-        $iY = __Settings_Px(90 + $i * 34)
+        $iY = __Settings_Px(90 + $i * 29)
         GUICtrlCreateLabel($g_aHotkeys[$i][2] & ":", __Settings_Px(24), $iY + __Settings_Px(4), __Settings_Px(220), __Settings_Px(20))
         $g_aSetHotkeyInputs[$i] = GUICtrlCreateInput("", __Settings_Px(250), $iY, __Settings_Px(200), __Settings_Px(22))
     Next

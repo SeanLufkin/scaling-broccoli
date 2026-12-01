@@ -43,8 +43,10 @@ you want to tile those windows too.
 | `Ctrl+Alt+Right`     | `FocusRight`  | Focus the window to the right                                   |
 | `Ctrl+Alt+Up`        | `FocusUp`     | Focus the window above                                          |
 | `Ctrl+Alt+Down`      | `FocusDown`   | Focus the window below                                          |
-| `Ctrl+Alt+Shift+Left`  | `MoveLeft`  | Swap the active window with its previous neighbour in the order |
-| `Ctrl+Alt+Shift+Right` | `MoveRight` | Swap the active window with its next neighbour in the order     |
+| `Ctrl+Alt+Shift+Left`  | `MoveLeft`  | Swap the active window with the window to the left           |
+| `Ctrl+Alt+Shift+Right` | `MoveRight` | Swap the active window with the window to the right          |
+| `Ctrl+Alt+Shift+Up`    | `MoveUp`    | Swap the active window with the window above                 |
+| `Ctrl+Alt+Shift+Down`  | `MoveDown`  | Swap the active window with the window below                 |
 | `Ctrl+Alt+F`         | `ToggleFloat` | Toggle the active window between tiled and floating             |
 | `Ctrl+Alt+L`         | `NextLayout`  | Switch to the next registered layout                            |
 | `Ctrl+Alt+R`         | `Retile`      | Rescan all windows, retry unmovable ones, re-apply the layout   |
@@ -55,8 +57,8 @@ Hotkeys are configured in the `[Hotkeys]` section using AutoIt `HotKeySet`
 syntax: `^` = Ctrl, `!` = Alt, `+` = Shift, `#` = Win. An empty value disables
 a hotkey.
 
-The focus hotkeys find the neighbouring window by the position of the tiles
-on the screen, so they work with every layout. If the active window is not
+The focus and move hotkeys find the neighbouring window by the position of
+the tiles on the screen, so they work with every layout. If the active window is not
 tiled (floating, or no managed window is active), the first tile gets the
 focus. As in most tiling window managers, the arrow keys move the focus and
 Shift + arrow keys move the window. (Before version 0.5.0, `Ctrl+Alt+Left/Right`
