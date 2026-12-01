@@ -116,7 +116,9 @@ Func _Core_ProcessEvents()
 EndFunc   ;==>_Core_ProcessEvents
 
 Func _Core_HandleEvent($iType, $hWnd)
-    If $iType <> $EVT_WINDOW_REDRAW Then _LogDebug("Event " & _Queue_EventName($iType) & " " & String($hWnd))
+    ; Redraw and location events arrive in large numbers (e.g. hundreds while
+    ; a window is dragged) and are not logged individually.
+    If $iType <> $EVT_WINDOW_REDRAW And $iType <> $EVT_LOCATION_CHANGED Then _LogDebug("Event " & _Queue_EventName($iType) & " " & String($hWnd))
 
     Switch $iType
         Case $EVT_WINDOW_DESTROYED, $EVT_OBJECT_DESTROYED
