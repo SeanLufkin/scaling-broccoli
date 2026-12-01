@@ -28,7 +28,7 @@ preview.
    default values. `TilingWM.example.ini` shows the same content.
 4. All visible application windows are tiled immediately.
 5. Double click the tray icon to open the **settings window**. Quit with
-   `Ctrl+Alt+Q` or via the tray menu (right click) → *Exit*.
+   `Ctrl+Alt+Shift+Q` or via the tray menu (right click) → *Exit*.
 
 Windows of elevated programs (started "as administrator") cannot be moved by a
 non-elevated process. TilingWM detects them, logs a warning and leaves them
@@ -42,14 +42,21 @@ you want to tile those windows too.
 | `Ctrl+Alt+Left`      | `MoveLeft`    | Swap the active window with its previous neighbour in the order |
 | `Ctrl+Alt+Right`     | `MoveRight`   | Swap the active window with its next neighbour in the order     |
 | `Ctrl+Alt+F`         | `ToggleFloat` | Toggle the active window between tiled and floating             |
-| `Ctrl+Alt+PageDown`  | `NextLayout`  | Switch to the next registered layout                            |
+| `Ctrl+Alt+L`         | `NextLayout`  | Switch to the next registered layout                            |
 | `Ctrl+Alt+R`         | `Retile`      | Rescan all windows, retry unmovable ones, re-apply the layout   |
 | `Ctrl+Alt+D`         | `DumpState`   | Write the internal state to the log (debugging)                 |
-| `Ctrl+Alt+Q`         | `Quit`        | Exit TilingWM (all hooks are removed cleanly)                   |
+| `Ctrl+Alt+Shift+Q`   | `Quit`        | Exit TilingWM (all hooks are removed cleanly)                   |
 
 Hotkeys are configured in the `[Hotkeys]` section using AutoIt `HotKeySet`
 syntax: `^` = Ctrl, `!` = Alt, `+` = Shift, `#` = Win. An empty value disables
 a hotkey.
+
+**Keyboard layouts with AltGr (e.g. German):** Windows treats AltGr as
+Ctrl+Alt. A hotkey `Ctrl+Alt+<key>` therefore also catches `AltGr+<key>`, and
+the character on that key can no longer be typed. The defaults avoid such
+keys. When changing hotkeys, do not use Ctrl+Alt with keys that have an AltGr
+character on your layout (German: `Q` = @, `E` = €, `M` = µ, `2 3 7 8 9 0 ß + <`).
+Adding Shift (e.g. `Ctrl+Alt+Shift+Q`) avoids the conflict.
 
 If a key combination is already taken by another program, TilingWM cannot
 register it. It then shows a notification at the tray icon (and writes a
@@ -259,7 +266,7 @@ process is per-monitor DPI aware, so all coordinates are physical pixels.
    ```
 
 3. Done. Select it with `Layout=monocle` in `[General]`, or cycle to it with
-   `Ctrl+Alt+PageDown`. The core never needs to change: layouts are resolved by
+   `Ctrl+Alt+L`. The core never needs to change: layouts are resolved by
    name and called via `Call()`.
 
 Optionally add a test for the new function to `tests/Tests.au3`.

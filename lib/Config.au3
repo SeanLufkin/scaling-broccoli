@@ -42,14 +42,18 @@ Global $g_sLogFileSetting = ""   ; LogFile as written in the INI (before path re
 ; [i][1] = default key combination
 ; [i][2] = description (settings window)
 ; Modifiers: ^ = Ctrl, ! = Alt, + = Shift, # = Win
+; Note: on many keyboard layouts (e.g. German) Ctrl+Alt is the same as AltGr.
+; Ctrl+Alt+<key> must therefore not use keys that type a character with AltGr
+; (German: Q = @, E = EUR, M = micro, 2 3 7 8 9 0 sharp-s + <), or that
+; character can no longer be typed.
 Global Const $CFG_HOTKEY_DEFAULTS[7][3] = [ _
         ["MoveLeft", "^!{LEFT}", "Move window left in the order"], _
         ["MoveRight", "^!{RIGHT}", "Move window right in the order"], _
         ["ToggleFloat", "^!f", "Toggle floating"], _
-        ["NextLayout", "^!{PGDN}", "Next layout"], _
+        ["NextLayout", "^!l", "Next layout"], _
         ["Retile", "^!r", "Rescan and re-tile"], _
         ["DumpState", "^!d", "Write state to the log"], _
-        ["Quit", "^!q", "Quit TilingWM"]]
+        ["Quit", "^!+q", "Quit TilingWM"]]
 ; Current hotkeys, same layout; column 1 is overwritten by the INI file.
 Global $g_aHotkeys = $CFG_HOTKEY_DEFAULTS
 
@@ -218,6 +222,8 @@ Func _Config_DefaultText()
     $s &= "[Hotkeys]" & @CRLF
     $s &= "; AutoIt HotKeySet syntax: ^ = Ctrl, ! = Alt, + = Shift, # = Win, e.g. ^!{LEFT}" & @CRLF
     $s &= "; Leave a value empty to disable a hotkey." & @CRLF
+    $s &= "; Ctrl+Alt is AltGr on many keyboards: avoid keys that type a character with AltGr" & @CRLF
+    $s &= "; (German layout: Q = @, E, M, 2, 3, 7, 8, 9, 0, sharp-s, +, <)." & @CRLF
     For $i = 0 To UBound($CFG_HOTKEY_DEFAULTS) - 1
         $s &= $CFG_HOTKEY_DEFAULTS[$i][0] & "=" & $CFG_HOTKEY_DEFAULTS[$i][1] & @CRLF
     Next
