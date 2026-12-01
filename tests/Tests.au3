@@ -414,6 +414,17 @@ Func _Test_Monitors()
     _Assert(_Layout_FindEntryTile($aGroup, 0, $aSource, "right") = -1, "entry tile: no tiles -> -1")
     _Assert(_Layout_FindEntryTile($aGroup, 3, $aSource, "sideways") = -1, "entry tile: unknown direction -> -1")
 
+    ; Mouse resize in centered-master on a monitor left of the primary one
+    ; (negative coordinates): master 500 px wide in the middle of 1000 px.
+    Local $aLeftMon[4] = [-1000, 0, 1000, 800]
+    Local $aOldMaster[4] = [-750, 0, 500, 800], $aNewMaster[4] = [-800, 0, 600, 800]
+    Local $aResized = _LayoutResize_CenteredMaster($aLeftMon, 3, $g_aTestParams, 0, $aOldMaster, $aNewMaster)
+    _Assert(Abs($aResized[$LAYOUT_P_RATIO] - 0.6) < 0.001, _
+            "centered-master resize at negative x: ratio 0.6 (got " & $aResized[$LAYOUT_P_RATIO] & ")")
+
+    ; Duplicate monitor ids are detected.
+    _Assert(__WorkArea_HasId($aMon, 2, "\\.\DISPLAY2") And Not __WorkArea_HasId($aMon, 1, "\\.\DISPLAY2"), "monitor id lookup")
+
     ; Inserting into the order (moving a window to another monitor).
     Local $aSaved = $g_aOrder, $iSavedCount = $g_iOrderCount
     $g_iOrderCount = 0

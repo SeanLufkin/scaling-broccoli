@@ -613,16 +613,30 @@ Func _LayoutResize_CenteredMaster($aArea, $iCount, $aParams, $iIndex, $aOld, $aN
     Local $aMoved = _Layout_MovedEdges($aOld, $aNew)
     Local $fCenterX = $aArea[0] + $aArea[2] / 2
     Local $iRightCount = Ceiling($iStack / 2)
-    Local $iEdge = -1
+    ; Coordinates can be negative (monitor left of or above the primary one),
+    ; so a flag marks whether an edge was found.
+    Local $iEdge = 0, $bEdge = False
     If $iIndex < $iMasters Then
-        If $aMoved[0] Then $iEdge = $aNew[0]
-        If $aMoved[2] Then $iEdge = $aNew[0] + $aNew[2]
+        If $aMoved[0] Then
+            $iEdge = $aNew[0]
+            $bEdge = True
+        EndIf
+        If $aMoved[2] Then
+            $iEdge = $aNew[0] + $aNew[2]
+            $bEdge = True
+        EndIf
     ElseIf $iIndex < $iMasters + $iRightCount Then
-        If $aMoved[0] Then $iEdge = $aNew[0]                ; right column: its left edge
+        If $aMoved[0] Then                              ; right column: its left edge
+            $iEdge = $aNew[0]
+            $bEdge = True
+        EndIf
     Else
-        If $aMoved[2] Then $iEdge = $aNew[0] + $aNew[2]     ; left column: its right edge
+        If $aMoved[2] Then                              ; left column: its right edge
+            $iEdge = $aNew[0] + $aNew[2]
+            $bEdge = True
+        EndIf
     EndIf
-    If $iEdge >= 0 Then $aParams[$LAYOUT_P_RATIO] = _Layout_ClampRatio(2 * Abs($iEdge - $fCenterX) / $aArea[2])
+    If $bEdge Then $aParams[$LAYOUT_P_RATIO] = _Layout_ClampRatio(2 * Abs($iEdge - $fCenterX) / $aArea[2])
     Return $aParams
 EndFunc   ;==>_LayoutResize_CenteredMaster
 

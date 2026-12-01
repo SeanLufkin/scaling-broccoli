@@ -32,6 +32,12 @@ Func _WorkArea_Refresh()
     For $i = 0 To $iCount - 1
         $aInfo = _W32_GetMonitorInfo($aHandles[$i])
         If @error Then ContinueLoop
+        ; Monitors are identified by their device name; a duplicate name would
+        ; let one window be tiled twice. Never seen, but keep the first only.
+        If __WorkArea_HasId($aNew, $iValid, $aInfo[0]) Then
+            _LogWarn("Monitor " & $aInfo[0] & " was reported twice, ignoring the second one.")
+            ContinueLoop
+        EndIf
         For $j = 0 To $MON_COLS - 1
             $aNew[$iValid][$j] = $aInfo[$j]
         Next
@@ -162,6 +168,14 @@ Func _WorkArea_FindMonitorAt($aMonitors, $iCount, $iX, $iY)
     Next
     Return -1
 EndFunc   ;==>_WorkArea_FindMonitorAt
+
+; True if one of the first $iCount rows of $aMonitors has the id $sId.
+Func __WorkArea_HasId($aMonitors, $iCount, $sId)
+    For $i = 0 To $iCount - 1
+        If $aMonitors[$i][$MON_ID] = $sId Then Return True
+    Next
+    Return False
+EndFunc   ;==>__WorkArea_HasId
 
 Func _WorkArea_Max($iA, $iB)
     Return ($iA > $iB ? $iA : $iB)

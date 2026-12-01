@@ -546,6 +546,9 @@ Func _Core_Relayout()
         ; 3. Remember the result and apply it.
         For $i = 0 To $iCount - 1
             $hWnd = $aWindows[$i]
+            ; Every window belongs to one monitor, so there are never more tiles
+            ; than windows in the order; guard anyway instead of crashing.
+            If $g_iLastTileCount >= UBound($g_aLastTiles) Then ExitLoop
             $g_aLastTiles[$g_iLastTileCount][0] = $hWnd
             For $j = 0 To 3
                 $g_aLastTiles[$g_iLastTileCount][$j + 1] = $aRects[$i][$j]
