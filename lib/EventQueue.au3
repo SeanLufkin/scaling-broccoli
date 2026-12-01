@@ -34,10 +34,13 @@ Global Const $EVT_MOVESIZE_END = 6        ; EVENT_SYSTEM_MOVESIZEEND
 Global Const $EVT_MINIMIZE_START = 7      ; EVENT_SYSTEM_MINIMIZESTART
 Global Const $EVT_MINIMIZE_END = 8        ; EVENT_SYSTEM_MINIMIZEEND
 Global Const $EVT_CLOAK_CHANGED = 9       ; EVENT_OBJECT_CLOAKED / UNCLOAKED
+Global Const $EVT_LOCATION_CHANGED = 10   ; EVENT_OBJECT_LOCATIONCHANGE (managed windows only)
+Global Const $EVT_WORKAREA_CHANGED = 11   ; WM_DISPLAYCHANGE / WM_SETTINGCHANGE(SPI_SETWORKAREA) / WM_DPICHANGED
 
 ; Names for debug output, indexed by event type.
-Global Const $EVT_NAMES[10] = ["?", "WindowCreated", "WindowDestroyed", "WindowActivated", "WindowRedraw", _
-        "MoveSizeStart", "MoveSizeEnd", "MinimizeStart", "MinimizeEnd", "CloakChanged"]
+Global Const $EVT_NAMES[12] = ["?", "WindowCreated", "WindowDestroyed", "WindowActivated", "WindowRedraw", _
+        "MoveSizeStart", "MoveSizeEnd", "MinimizeStart", "MinimizeEnd", "CloakChanged", "LocationChanged", _
+        "WorkAreaChanged"]
 
 ; --- Event queue ----------------------------------------------------------------
 Global Const $QUEUE_SIZE = 512

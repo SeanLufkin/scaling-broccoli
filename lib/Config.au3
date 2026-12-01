@@ -47,7 +47,7 @@ Func _Config_Load()
     If $sLogFile <> "" And Not StringInStr($sLogFile, ":") And StringLeft($sLogFile, 2) <> "\\" Then
         $sLogFile = @ScriptDir & "\" & $sLogFile
     EndIf
-    $g_sLogFile = $sLogFile
+    _Log_SetFile($sLogFile) ; also writes the messages logged so far
 
     $g_sLayoutName = StringLower(StringStripWS(IniRead($g_sConfigFile, "General", "Layout", "fibonacci"), 3))
     $g_iGap = _Config_ReadInt("General", "Gap", 8, 0, 200)

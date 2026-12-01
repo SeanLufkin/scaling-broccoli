@@ -12,9 +12,18 @@
 ;       EVENT_SYSTEM_MINIMIZESTART/END   -> minimized windows leave the tiling
 ;       EVENT_OBJECT_CLOAKED/UNCLOAKED   -> UWP windows becoming visible,
 ;                                           virtual desktop switches
+;       EVENT_OBJECT_LOCATIONCHANGE      -> maximize / restore of managed windows
+;                                           (Win+Up, double click on the title bar)
+;
+;  3. Broadcast messages to the hidden window: WM_DISPLAYCHANGE,
+;     WM_SETTINGCHANGE (SPI_SETWORKAREA) and WM_DPICHANGED -> the work area
+;     changed (resolution, taskbar moved / auto-hide, scaling).
 ;
 ; The handlers do nothing but push an event into the queue (EventQueue.au3).
-; Everything else happens in the main loop.
+; Everything else happens in the main loop. The only extra work is in the
+; LOCATIONCHANGE handler: this event fires for every moving object in the
+; system, so it forwards only windows that are in the model (a read-only
+; dictionary lookup, no Win32 calls) to keep the queue small.
 ; =============================================================================
 
 #include <GUIConstantsEx.au3>
@@ -34,10 +43,17 @@ Global Const $HOOK_EVENT_SYSTEM_MINIMIZESTART = 0x0016
 Global Const $HOOK_EVENT_SYSTEM_MINIMIZEEND = 0x0017
 Global Const $HOOK_EVENT_OBJECT_CLOAKED = 0x8017
 Global Const $HOOK_EVENT_OBJECT_UNCLOAKED = 0x8018
+Global Const $HOOK_EVENT_OBJECT_LOCATIONCHANGE = 0x800B
 Global Const $HOOK_WINEVENT_OUTOFCONTEXT = 0x0000
 Global Const $HOOK_WINEVENT_SKIPOWNPROCESS = 0x0002
 Global Const $HOOK_OBJID_WINDOW = 0
 Global Const $HOOK_CHILDID_SELF = 0
+
+; --- Broadcast messages -------------------------------------------------------------
+Global Const $HOOK_WM_SETTINGCHANGE = 0x001A
+Global Const $HOOK_WM_DISPLAYCHANGE = 0x007E
+Global Const $HOOK_WM_DPICHANGED = 0x02E0
+Global Const $HOOK_SPI_SETWORKAREA = 0x002F
 
 ; --- State ----------------------------------------------------------------------
 Global $g_hHookGui = 0                 ; hidden receiver window for the shell hook
@@ -46,6 +62,8 @@ Global $g_bShellHookRegistered = False
 Global $g_hWinEventCallback = 0        ; DllCallbackRegister handle
 Global $g_hWinEventHookSystem = 0      ; hook for MOVESIZE* .. MINIMIZE*
 Global $g_hWinEventHookCloak = 0       ; hook for OBJECT_CLOAKED / UNCLOAKED
+Global $g_hWinEventHookLocation = 0    ; hook for OBJECT_LOCATIONCHANGE
+Global $g_bWorkAreaMsgsRegistered = False
 
 ; -----------------------------------------------------------------------------
 ; Installs all hooks. Returns False if an essential hook could not be created.
@@ -73,6 +91,13 @@ Func _Hooks_Init()
     EndIf
     $g_bShellHookRegistered = True
 
+    ; Work area changes arrive as broadcasts to all top-level windows, which
+    ; includes the hidden hook window.
+    GUIRegisterMsg($HOOK_WM_DISPLAYCHANGE, "_Hooks_OnWorkAreaMessage")
+    GUIRegisterMsg($HOOK_WM_SETTINGCHANGE, "_Hooks_OnWorkAreaMessage")
+    GUIRegisterMsg($HOOK_WM_DPICHANGED, "_Hooks_OnWorkAreaMessage")
+    $g_bWorkAreaMsgsRegistered = True
+
     ; --- 2. WinEvent hooks -------------------------------------------------------
     $g_hWinEventCallback = DllCallbackRegister("_Hooks_OnWinEvent", "none", "handle;dword;hwnd;long;long;dword;dword")
     If $g_hWinEventCallback = 0 Then
@@ -91,6 +116,10 @@ Func _Hooks_Init()
     ; Cloak events are helpful but not essential.
     $g_hWinEventHookCloak = __Hooks_SetWinEventHook($HOOK_EVENT_OBJECT_CLOAKED, $HOOK_EVENT_OBJECT_UNCLOAKED)
     If $g_hWinEventHookCloak = 0 Then _LogWarn("SetWinEventHook (cloak) failed; UWP windows may be detected late.")
+
+    ; Needed to respect maximize / restore done by the user.
+    $g_hWinEventHookLocation = __Hooks_SetWinEventHook($HOOK_EVENT_OBJECT_LOCATIONCHANGE, $HOOK_EVENT_OBJECT_LOCATIONCHANGE)
+    If $g_hWinEventHookLocation = 0 Then _LogWarn("SetWinEventHook (location) failed; maximizing a tiled window is noticed late.")
 
     _LogInfo("Hooks installed (shell hook message 0x" & Hex($g_iShellHookMsg, 4) & ").")
     Return True
@@ -119,6 +148,10 @@ Func _Hooks_Shutdown()
         DllCall("user32.dll", "bool", "UnhookWinEvent", "handle", $g_hWinEventHookCloak)
         $g_hWinEventHookCloak = 0
     EndIf
+    If $g_hWinEventHookLocation <> 0 Then
+        DllCall("user32.dll", "bool", "UnhookWinEvent", "handle", $g_hWinEventHookLocation)
+        $g_hWinEventHookLocation = 0
+    EndIf
     If $g_hWinEventCallback <> 0 Then
         DllCallbackFree($g_hWinEventCallback)
         $g_hWinEventCallback = 0
@@ -126,6 +159,12 @@ Func _Hooks_Shutdown()
     If $g_bShellHookRegistered Then
         DllCall("user32.dll", "bool", "DeregisterShellHookWindow", "hwnd", $g_hHookGui)
         $g_bShellHookRegistered = False
+    EndIf
+    If $g_bWorkAreaMsgsRegistered Then
+        GUIRegisterMsg($HOOK_WM_DISPLAYCHANGE, "")
+        GUIRegisterMsg($HOOK_WM_SETTINGCHANGE, "")
+        GUIRegisterMsg($HOOK_WM_DPICHANGED, "")
+        $g_bWorkAreaMsgsRegistered = False
     EndIf
     If $g_iShellHookMsg <> 0 Then
         GUIRegisterMsg($g_iShellHookMsg, "")
@@ -157,6 +196,13 @@ Func _Hooks_OnShellMessage($hGui, $iMsg, $wParam, $lParam)
     Return $GUI_RUNDEFMSG
 EndFunc   ;==>_Hooks_OnShellMessage
 
+Func _Hooks_OnWorkAreaMessage($hGui, $iMsg, $wParam, $lParam)
+    #forceref $hGui, $lParam
+    ; WM_SETTINGCHANGE is broadcast for many settings; only the work area matters.
+    If $iMsg <> $HOOK_WM_SETTINGCHANGE Or $wParam = $HOOK_SPI_SETWORKAREA Then _Queue_Push($EVT_WORKAREA_CHANGED, 0)
+    Return $GUI_RUNDEFMSG
+EndFunc   ;==>_Hooks_OnWorkAreaMessage
+
 Func _Hooks_OnWinEvent($hHook, $iEvent, $hWnd, $iObjectId, $iChildId, $iThreadId, $iEventTime)
     #forceref $hHook, $iThreadId, $iEventTime
     ; Only events about the window itself, not about child objects.
@@ -172,5 +218,7 @@ Func _Hooks_OnWinEvent($hHook, $iEvent, $hWnd, $iObjectId, $iChildId, $iThreadId
             _Queue_Push($EVT_MINIMIZE_END, $hWnd)
         Case $HOOK_EVENT_OBJECT_CLOAKED, $HOOK_EVENT_OBJECT_UNCLOAKED
             _Queue_Push($EVT_CLOAK_CHANGED, $hWnd)
+        Case $HOOK_EVENT_OBJECT_LOCATIONCHANGE
+            If _Model_Has($hWnd) Then _Queue_Push($EVT_LOCATION_CHANGED, $hWnd)
     EndSwitch
 EndFunc   ;==>_Hooks_OnWinEvent

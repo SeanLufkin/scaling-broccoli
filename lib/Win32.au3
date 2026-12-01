@@ -30,7 +30,12 @@ Global Const $W32_SW_RESTORE = 9
 Global Const $W32_SWP_NOZORDER = 0x0004
 Global Const $W32_SWP_NOACTIVATE = 0x0010
 Global Const $W32_SWP_NOOWNERZORDER = 0x0200
+Global Const $W32_SWP_ASYNCWINDOWPOS = 0x4000
+; Synchronous move (used where the result is needed right away).
 Global Const $W32_SWP_MOVE_FLAGS = BitOR($W32_SWP_NOZORDER, $W32_SWP_NOACTIVATE, $W32_SWP_NOOWNERZORDER)
+; Asynchronous move: the request is posted to the window's thread, so a busy
+; application can never block TilingWM.
+Global Const $W32_SWP_MOVE_ASYNC_FLAGS = BitOR($W32_SWP_MOVE_FLAGS, $W32_SWP_ASYNCWINDOWPOS)
 
 ; --- DWM window attributes ------------------------------------------------------
 Global Const $W32_DWMWA_EXTENDED_FRAME_BOUNDS = 9
@@ -45,6 +50,10 @@ Global Const $W32_tagPOINT = "long X;long Y"
 Global Const $W32_tagWINDOWPLACEMENT = "uint Length;uint Flags;uint ShowCmd;long MinX;long MinY;long MaxX;long MaxY;" & _
         "long Left;long Top;long Right;long Bottom"
 Global Const $W32_VK_LBUTTON = 0x01
+Global Const $W32_VK_RBUTTON = 0x02
+Global Const $W32_SM_SWAPBUTTON = 23
+Global Const $W32_TOKEN_QUERY = 0x0008
+Global Const $W32_TokenElevation = 20
 
 ; =============================================================================
 ; Internal helpers
@@ -171,6 +180,13 @@ Func _W32_SetWindowPos($hWnd, $iX, $iY, $iW, $iH, $iFlags)
     Return $aRet[0] <> 0
 EndFunc   ;==>_W32_SetWindowPos
 
+; Like ShowWindow, but only posts the request (never blocks on a busy window).
+Func _W32_ShowWindowAsync($hWnd, $iCmd)
+    Local $aRet = DllCall("user32.dll", "bool", "ShowWindowAsync", "hwnd", $hWnd, "int", $iCmd)
+    If @error Then Return False
+    Return $aRet[0] <> 0
+EndFunc   ;==>_W32_ShowWindowAsync
+
 Func _W32_ShowWindow($hWnd, $iCmd)
     Local $aRet = DllCall("user32.dll", "bool", "ShowWindow", "hwnd", $hWnd, "int", $iCmd)
     If @error Then Return False
@@ -242,12 +258,41 @@ Func _W32_GetCursorPos()
     Return $aPos
 EndFunc   ;==>_W32_GetCursorPos
 
-; True while the left mouse button is physically held down.
-Func _W32_IsLeftMouseButtonDown()
-    Local $aRet = DllCall("user32.dll", "short", "GetAsyncKeyState", "int", $W32_VK_LBUTTON)
+; True while the primary mouse button is held down. GetAsyncKeyState reads the
+; physical buttons, so for swapped buttons (left-handed setting) the right
+; button is the primary one.
+Func _W32_IsPrimaryMouseButtonDown()
+    Local $iKey = $W32_VK_LBUTTON
+    Local $aSwap = DllCall("user32.dll", "int", "GetSystemMetrics", "int", $W32_SM_SWAPBUTTON)
+    If Not @error And $aSwap[0] <> 0 Then $iKey = $W32_VK_RBUTTON
+    Local $aRet = DllCall("user32.dll", "short", "GetAsyncKeyState", "int", $iKey)
     If @error Then Return False
     Return BitAND($aRet[0], 0x8000) <> 0
-EndFunc   ;==>_W32_IsLeftMouseButtonDown
+EndFunc   ;==>_W32_IsPrimaryMouseButtonDown
+
+; -----------------------------------------------------------------------------
+; Elevation of the process that owns a window: 1 = elevated ("run as
+; administrator"), 0 = not elevated, -1 = unknown (access denied etc.).
+; -----------------------------------------------------------------------------
+Func _W32_IsWindowProcessElevated($hWnd)
+    Local $iPid = WinGetProcess($hWnd)
+    If $iPid <= 0 Then Return -1
+    Local $aProc = DllCall("kernel32.dll", "handle", "OpenProcess", _
+            "dword", $W32_PROCESS_QUERY_LIMITED_INFORMATION, "bool", False, "dword", $iPid)
+    If @error Or $aProc[0] = 0 Then Return -1
+    Local $iResult = -1
+    Local $aToken = DllCall("advapi32.dll", "bool", "OpenProcessToken", "handle", $aProc[0], _
+            "dword", $W32_TOKEN_QUERY, "handle*", 0)
+    If Not @error And $aToken[0] Then
+        Local $tElevation = DllStructCreate("dword TokenIsElevated")
+        Local $aInfo = DllCall("advapi32.dll", "bool", "GetTokenInformation", "handle", $aToken[3], _
+                "int", $W32_TokenElevation, "struct*", $tElevation, "dword", DllStructGetSize($tElevation), "dword*", 0)
+        If Not @error And $aInfo[0] Then $iResult = (DllStructGetData($tElevation, "TokenIsElevated") <> 0 ? 1 : 0)
+        DllCall("kernel32.dll", "bool", "CloseHandle", "handle", $aToken[3])
+    EndIf
+    DllCall("kernel32.dll", "bool", "CloseHandle", "handle", $aProc[0])
+    Return $iResult
+EndFunc   ;==>_W32_IsWindowProcessElevated
 
 Func _W32_GetForegroundWindow()
     Local $aRet = DllCall("user32.dll", "hwnd", "GetForegroundWindow")

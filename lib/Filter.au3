@@ -31,7 +31,8 @@ Global Const $FILTER_SHELL_CLASSES = "|Shell_TrayWnd|Shell_SecondaryTrayWnd|Prog
         "Windows.UI.Core.CoreWindow|tooltips_class32|#32768|NotifyIconOverflowWindow|" & _
         "TopLevelWindowForOverflowXamlIsland|XamlExplorerHostIslandWindow|MultitaskingViewFrame|" & _
         "ForegroundStaging|Shell_InputSwitchTopLevelWindow|Xaml_WindowedPopupClass|SysShadow|" & _
-        "TaskListThumbnailWnd|DV2ControlHost|Windows.Internal.Shell.TabProxyWindow|"
+        "TaskListThumbnailWnd|DV2ControlHost|Windows.Internal.Shell.TabProxyWindow|" & _
+        "Ghost|" ; "Not Responding" stand-in that DWM shows for hung applications
 
 ; Dialog box class (excluded unless a "tile" rule matches).
 Global Const $FILTER_DIALOG_CLASS = "#32770"

@@ -47,45 +47,55 @@ Func _Apply_RectEquals($aA, $aB)
 EndFunc   ;==>_Apply_RectEquals
 
 ; -----------------------------------------------------------------------------
+; True if this process may not move the window: windows of elevated
+; ("run as administrator") processes are protected by UIPI unless TilingWM
+; itself runs elevated. Detected up front because asynchronous moves give no
+; feedback.
+; -----------------------------------------------------------------------------
+Func _Apply_IsProtected($hWnd)
+    If IsAdmin() Then Return False
+    Return _W32_IsWindowProcessElevated($hWnd) = 1
+EndFunc   ;==>_Apply_IsProtected
+
+; -----------------------------------------------------------------------------
 ; Moves a window so that its visible frame covers $aRect ([x, y, w, h]).
 ;
+; The move is asynchronous (SWP_ASYNCWINDOWPOS): the request is posted to the
+; window's thread, so a busy or hung application can never freeze TilingWM.
+; Maximized windows are not touched here: the core keeps them out of the
+; layout until the user restores them.
+;
 ; Returns True if the window was moved, did not need to move, or was skipped
-; temporarily (hung). Returns False if the window refuses to be moved (e.g. an
-; elevated process while TilingWM runs without admin rights); the caller then
+; temporarily (hung / maximized). Returns False if the window cannot be moved
+; (elevated process while TilingWM runs without admin rights); the caller then
 ; takes it out of the tiling.
 ; -----------------------------------------------------------------------------
 Func _Apply_MoveWindow($hWnd, $aRect)
     If Not _W32_IsWindow($hWnd) Then Return True
+    If _W32_IsZoomed($hWnd) Then Return True
     If _W32_IsHungAppWindow($hWnd) Then
         _LogDebug("Skipping hung window " & String($hWnd))
         Return True
     EndIf
-
-    ; Maximized windows are restored before tiling.
-    If _W32_IsZoomed($hWnd) Then
-        _LogDebug("Restoring maximized window " & String($hWnd))
-        _W32_ShowWindow($hWnd, $W32_SW_RESTORE)
-    EndIf
+    If _Apply_IsProtected($hWnd) Then Return False
 
     Local $aTarget = _Apply_CompensateRect($hWnd, $aRect)
-    Local $aBefore = _W32_GetWindowRect($hWnd)
-    If _Apply_RectEquals($aBefore, $aTarget) Then Return True ; already in place
+    If _Apply_RectEquals(_W32_GetWindowRect($hWnd), $aTarget) Then Return True ; already in place
 
-    If Not _W32_SetWindowPos($hWnd, $aTarget[0], $aTarget[1], $aTarget[2], $aTarget[3], $W32_SWP_MOVE_FLAGS) Then
-        Return False
-    EndIf
-
-    ; SetWindowPos can "succeed" without effect (UIPI blocks elevated windows,
-    ; and some programs veto position changes). If the position had to change
-    ; but did not, report failure. Only the position is checked because
-    ; windows may legitimately enforce a minimum size. The caller floats such
-    ; windows; the Retile command gives them another try.
-    If IsArray($aBefore) And ($aBefore[0] <> $aTarget[0] Or $aBefore[1] <> $aTarget[1]) Then
-        Local $aAfter = _W32_GetWindowRect($hWnd)
-        If IsArray($aAfter) And $aAfter[0] = $aBefore[0] And $aAfter[1] = $aBefore[1] Then Return False
+    If Not _W32_SetWindowPos($hWnd, $aTarget[0], $aTarget[1], $aTarget[2], $aTarget[3], $W32_SWP_MOVE_ASYNC_FLAGS) Then
+        _LogDebug("SetWindowPos failed for " & String($hWnd))
     EndIf
     Return True
 EndFunc   ;==>_Apply_MoveWindow
+
+; -----------------------------------------------------------------------------
+; Restores a maximized window to its normal size without activating it (so
+; tiling never steals the focus). Asynchronous, see _Apply_MoveWindow.
+; -----------------------------------------------------------------------------
+Func _Apply_Unmaximize($hWnd)
+    If Not _W32_IsZoomed($hWnd) Then Return True
+    Return _W32_ShowWindowAsync($hWnd, $W32_SW_SHOWNOACTIVATE)
+EndFunc   ;==>_Apply_Unmaximize
 
 ; -----------------------------------------------------------------------------
 ; Restores a window to a normal rectangle saved by _Model_SaveGeometry()

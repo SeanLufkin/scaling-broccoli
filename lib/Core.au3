@@ -115,8 +115,10 @@ Func _Core_HandleEvent($iType, $hWnd)
                     _Model_Remove($hWnd)
                     _Core_RequestLayout()
                 EndIf
-            ElseIf _Model_IsTiled($hWnd) Then
-                _LogDebug("Window hidden: " & _Core_Describe($hWnd))
+            ElseIf _Model_Has($hWnd) Then
+                ; Hidden - or still being destroyed. The requested layout pass
+                ; prunes the record if the window is gone by then.
+                _LogDebug("Window hidden or closing: " & _Core_Describe($hWnd))
                 _Core_RequestLayout()
             EndIf
 
@@ -133,6 +135,13 @@ Func _Core_HandleEvent($iType, $hWnd)
             ElseIf _Core_TryManage($hWnd) Then
                 _Core_RequestLayout()
             EndIf
+
+        Case $EVT_LOCATION_CHANGED
+            _Core_OnLocationChanged($hWnd)
+
+        Case $EVT_WORKAREA_CHANGED
+            _LogInfo("Work area changed, re-tiling.")
+            _Core_RequestLayout()
 
         Case $EVT_WINDOW_ACTIVATED, $EVT_WINDOW_REDRAW
             ; Known windows: nothing to do. Unknown windows may have become
@@ -173,8 +182,61 @@ Func _Core_TryManage($hWnd)
         _Model_SetState($hWnd, $STATE_TILED, $SOURCE_AUTO)
     EndIf
     _LogInfo("Managing " & _Core_Describe($hWnd) & " as " & _Model_Get($hWnd, "State"))
+    If _Model_IsTiled($hWnd) Then _Core_PrepareForTiling($hWnd)
     Return True
 EndFunc   ;==>_Core_TryManage
+
+; -----------------------------------------------------------------------------
+; A window that is maximized when it enters the tiling (at startup or when the
+; user tiles it explicitly) is restored first, without activating it. A window
+; the user maximizes LATER stays maximized (see _Core_OnLocationChanged).
+; The "Maximized" flag starts as the current state, so the restore that
+; follows is noticed as a change and triggers a layout pass.
+; -----------------------------------------------------------------------------
+Func _Core_PrepareForTiling($hWnd)
+    Local $bZoomed = _W32_IsZoomed($hWnd)
+    _Model_Set($hWnd, "Maximized", $bZoomed)
+    If $bZoomed And Not _Apply_IsProtected($hWnd) Then
+        _LogDebug("Restoring maximized window before tiling: " & _Core_Describe($hWnd))
+        _Apply_Unmaximize($hWnd)
+    EndIf
+EndFunc   ;==>_Core_PrepareForTiling
+
+; -----------------------------------------------------------------------------
+; Maximize / restore by the user. A maximized tiled window keeps its place in
+; the order but gets no tile (the others share the screen behind it); once
+; the user restores it, it is put back into its tile.
+; -----------------------------------------------------------------------------
+Func _Core_OnLocationChanged($hWnd)
+    If Not _Model_IsTiled($hWnd) Then Return
+    ; Minimizing is handled by the minimize events; IsZoomed is False while a
+    ; maximized window is minimized, which must not count as "restored".
+    If _W32_IsIconic($hWnd) Then Return
+    Local $bZoomed = _W32_IsZoomed($hWnd)
+    If $bZoomed = _Model_Get($hWnd, "Maximized", False) Then Return
+    _Model_Set($hWnd, "Maximized", $bZoomed)
+    If $bZoomed Then
+        _LogInfo("Maximized by the user, leaving it maximized: " & _Core_Describe($hWnd))
+    Else
+        _LogInfo("Restored, back to its tile: " & _Core_Describe($hWnd))
+    EndIf
+    _Core_RequestLayout()
+EndFunc   ;==>_Core_OnLocationChanged
+
+; Synchronises the "Maximized" flags with reality (after lost events).
+Func _Core_SyncMaximizedFlags()
+    Local $aKeys = _Model_Keys(), $hWnd
+    For $sKey In $aKeys
+        $hWnd = _Model_KeyToHwnd($sKey)
+        If _Model_IsTiled($hWnd) Then _Model_Set($hWnd, "Maximized", _W32_IsZoomed($hWnd))
+    Next
+EndFunc   ;==>_Core_SyncMaximizedFlags
+
+; True if a tiled window takes part in the layout right now: present
+; (not minimized, hidden or cloaked) and not maximized by the user.
+Func _Core_GetsTile($hWnd)
+    Return _Filter_IsPresent($hWnd) And Not _W32_IsZoomed($hWnd)
+EndFunc   ;==>_Core_GetsTile
 
 ; -----------------------------------------------------------------------------
 ; Enumerates all top-level windows once (startup, manual retile, recovery).
@@ -183,6 +245,7 @@ EndFunc   ;==>_Core_TryManage
 Func _Core_FullRescan()
     _Model_PruneDead()
     _Core_ResetStaleDrag()
+    _Core_SyncMaximizedFlags()
     Local $aList = WinList()
     Local $iAdded = 0
     For $i = 1 To $aList[0][0]
@@ -193,8 +256,8 @@ EndFunc   ;==>_Core_FullRescan
 
 ; Takes a window out of the tiling because it cannot be moved.
 Func _Core_MarkUnmovable($hWnd)
-    _LogWarn("Could not move " & _Core_Describe($hWnd) & _
-            " (elevated process, or the window refuses the position). It is now floating; Retile tries again.")
+    _LogWarn("Cannot move " & _Core_Describe($hWnd) & _
+            " because it belongs to an elevated process (run TilingWM as administrator to tile it). It is now floating.")
     _Model_SetState($hWnd, $STATE_FLOATING, $SOURCE_ERROR)
 EndFunc   ;==>_Core_MarkUnmovable
 
@@ -205,7 +268,13 @@ Func _Core_RetryUnmovable()
     For $sKey In $aKeys
         $hWnd = _Model_KeyToHwnd($sKey)
         If _Model_IsFloating($hWnd) And _Model_Get($hWnd, "StateSource") = $SOURCE_ERROR Then
-            _Model_SetState($hWnd, $STATE_TILED, $SOURCE_AUTO)
+            ; Restore the original reason for tiling (rule or automatic).
+            If _Rules_Match(_Model_Get($hWnd, "Process"), _Model_Get($hWnd, "Class")) = $RULE_ACTION_TILE Then
+                _Model_SetState($hWnd, $STATE_TILED, $SOURCE_RULE)
+            Else
+                _Model_SetState($hWnd, $STATE_TILED, $SOURCE_AUTO)
+            EndIf
+            _Core_PrepareForTiling($hWnd)
             $iCount += 1
         EndIf
     Next
@@ -224,14 +293,15 @@ EndFunc   ;==>_Core_RetryUnmovable
 Func _Core_Relayout()
     $g_bLayoutPending = False
     _Model_PruneDead()
+    If IsHWnd($g_hDragWnd) And Not _W32_IsWindow($g_hDragWnd) Then $g_hDragWnd = 0
 
-    ; 1. Collect present tiled windows in order (minimized/cloaked ones keep
-    ;    their place in the order but get no rectangle).
+    ; 1. Collect tiled windows that get a tile, in order (minimized, hidden,
+    ;    cloaked or user-maximized ones keep their place but get no rectangle).
     Local $iOrderCount = _Order_Count()
     Local $aWindows[$iOrderCount + 1], $iCount = 0, $hWnd
     For $i = 0 To $iOrderCount - 1
         $hWnd = _Order_Get($i)
-        If _Filter_IsPresent($hWnd) Then
+        If _Core_GetsTile($hWnd) Then
             $aWindows[$iCount] = $hWnd
             $iCount += 1
         EndIf
@@ -322,7 +392,7 @@ EndFunc   ;==>_Core_CancelDrag
 ; Also clears every other leftover "Dragging" flag.
 ; -----------------------------------------------------------------------------
 Func _Core_ResetStaleDrag()
-    If IsHWnd($g_hDragWnd) And Not _W32_IsLeftMouseButtonDown() Then _Core_CancelDrag()
+    If IsHWnd($g_hDragWnd) And Not _W32_IsPrimaryMouseButtonDown() Then _Core_CancelDrag()
     Local $aKeys = _Model_Keys(), $hWnd
     For $sKey In $aKeys
         $hWnd = _Model_KeyToHwnd($sKey)
@@ -367,10 +437,16 @@ Func _Core_OnDragEnd($hWnd)
             Local $aCursor = _W32_GetCursorPos()
             If IsArray($aCursor) Then
                 Local $iTile = _Core_HitTestTile($aCursor[0], $aCursor[1])
-                If $iTile >= 0 And _Model_Key($g_aLastTiles[$iTile][0]) <> _Model_Key($hWnd) Then
-                    Local $iFrom = _Order_IndexOf($hWnd)
-                    Local $iTo = _Order_IndexOf($g_aLastTiles[$iTile][0])
-                    If _Order_Swap($iFrom, $iTo) Then _LogInfo("Swapped " & _Core_Describe($hWnd) & " with " & _Core_Describe($g_aLastTiles[$iTile][0]))
+                If $iTile >= 0 Then
+                    Local $hTarget = $g_aLastTiles[$iTile][0]
+                    ; The tiles are from the last layout pass; the target may have
+                    ; been minimized or floated since. Only swap with a window
+                    ; that still holds its tile.
+                    If _Model_Key($hTarget) <> _Model_Key($hWnd) And _Model_IsTiled($hTarget) And _Core_GetsTile($hTarget) Then
+                        Local $iFrom = _Order_IndexOf($hWnd)
+                        Local $iTo = _Order_IndexOf($hTarget)
+                        If _Order_Swap($iFrom, $iTo) Then _LogInfo("Swapped " & _Core_Describe($hWnd) & " with " & _Core_Describe($hTarget))
+                    EndIf
                 EndIf
             EndIf
         EndIf
@@ -391,7 +467,7 @@ Func _Core_MoveInOrder($hWnd, $iDirection)
     EndIf
     Local $iTo = $iFrom + $iDirection
     While $iTo >= 0 And $iTo < _Order_Count()
-        If _Filter_IsPresent(_Order_Get($iTo)) Then ExitLoop
+        If _Core_GetsTile(_Order_Get($iTo)) Then ExitLoop
         $iTo += $iDirection
     WEnd
     If $iTo < 0 Or $iTo >= _Order_Count() Then Return
@@ -414,7 +490,10 @@ Func _Core_ToggleFloat($hWnd)
             _LogInfo("Active window cannot be managed: " & _Filter_Check($hWnd))
             Return
         EndIf
-        If _Model_IsFloating($hWnd) Then _Model_SetState($hWnd, $STATE_TILED, $SOURCE_MANUAL)
+        If _Model_IsFloating($hWnd) Then
+            _Model_SetState($hWnd, $STATE_TILED, $SOURCE_MANUAL)
+            _Core_PrepareForTiling($hWnd)
+        EndIf
         _LogInfo("Tiled: " & _Core_Describe($hWnd))
         _Core_Relayout()
         Return
@@ -434,6 +513,7 @@ Func _Core_ToggleFloat($hWnd)
         EndIf
         _Model_SaveGeometry($hWnd)
         _Model_SetState($hWnd, $STATE_TILED, $SOURCE_MANUAL)
+        _Core_PrepareForTiling($hWnd)
         _LogInfo("Tiled: " & _Core_Describe($hWnd))
     EndIf
     _Core_Relayout()
@@ -474,7 +554,7 @@ Func _Core_DumpState()
     Local $hWnd
     For $i = 0 To _Order_Count() - 1
         $hWnd = _Order_Get($i)
-        _LogInfo("  order[" & $i & "] " & _Core_Describe($hWnd) & (_Filter_IsPresent($hWnd) ? "" : " (not present)"))
+        _LogInfo("  order[" & $i & "] " & _Core_Describe($hWnd) & (_Core_GetsTile($hWnd) ? "" : " (no tile: minimized, hidden or maximized)"))
     Next
     Local $aKeys = _Model_Keys()
     For $sKey In $aKeys

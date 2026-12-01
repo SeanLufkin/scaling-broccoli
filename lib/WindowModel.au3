@@ -19,7 +19,9 @@
 ;              (normal/restored rectangle from GetWindowPlacement before tiling,
 ;              plus the maximized state; used to restore floating windows)
 ;   Mapping  : Monitor, Workspace (always 0 in version 1)
-;   Runtime  : Dragging, DragStartW, DragStartH
+;   Runtime  : Dragging, DragStartW, DragStartH,
+;              Maximized (last known maximized state; a tiled window that the
+;              user maximizes stays maximized and gets no tile meanwhile)
 ;
 ; This file contains no Win32 calls except reading the current placement in
 ; _Model_SaveGeometry() and IsWindow in _Model_PruneDead().
@@ -108,6 +110,7 @@ Func _Model_Add($hWnd, $sProcess, $sClass, $sTitle)
     $oRec.Item("Dragging") = False
     $oRec.Item("DragStartW") = 0
     $oRec.Item("DragStartH") = 0
+    $oRec.Item("Maximized") = False
 
     $g_oWindows.Add($sKey, $oRec)
     Return $oRec

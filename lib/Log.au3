@@ -11,6 +11,11 @@
 Global $g_bDebug = False    ; True: DEBUG messages are written as well
 Global $g_sLogFile = ""     ; Full path of the log file, "" = console only
 
+; Until the configuration has decided about the log file, lines are kept in
+; memory so that early messages (e.g. config warnings) still reach the file.
+Global $g_bLogBuffering = True
+Global $g_sLogBuffer = ""
+
 ; -----------------------------------------------------------------------------
 ; Writes one log line with timestamp and level.
 ; -----------------------------------------------------------------------------
@@ -19,8 +24,23 @@ Func _Log($sLevel, $sMessage)
     Local $sLine = @YEAR & "-" & @MON & "-" & @MDAY & " " & @HOUR & ":" & @MIN & ":" & @SEC & "." & @MSEC & _
             " [" & $sLevel & "] " & $sMessage
     ConsoleWrite($sLine & @CRLF)
-    If $g_sLogFile <> "" Then FileWriteLine($g_sLogFile, $sLine)
+    If $g_bLogBuffering Then
+        $g_sLogBuffer &= $sLine & @CRLF
+    ElseIf $g_sLogFile <> "" Then
+        FileWriteLine($g_sLogFile, $sLine)
+    EndIf
 EndFunc   ;==>_Log
+
+; -----------------------------------------------------------------------------
+; Sets the log file ("" = console only), writes the lines buffered so far and
+; ends buffering.
+; -----------------------------------------------------------------------------
+Func _Log_SetFile($sFile)
+    $g_sLogFile = $sFile
+    If $g_sLogFile <> "" And $g_sLogBuffer <> "" Then FileWrite($g_sLogFile, $g_sLogBuffer)
+    $g_sLogBuffer = ""
+    $g_bLogBuffering = False
+EndFunc   ;==>_Log_SetFile
 
 ; Convenience wrappers ---------------------------------------------------------
 Func _LogDebug($sMessage)

@@ -30,9 +30,9 @@ preview.
 5. Quit with `Ctrl+Alt+Q` or via the AutoIt tray icon → *Exit*.
 
 Windows of elevated programs (started "as administrator") cannot be moved by a
-non-elevated process. TilingWM logs a warning and leaves them floating
-(`Ctrl+Alt+R` tries again). Run TilingWM itself as administrator if you want
-to tile those windows too.
+non-elevated process. TilingWM detects them, logs a warning and leaves them
+floating (`Ctrl+Alt+R` tries again). Run TilingWM itself as administrator if
+you want to tile those windows too.
 
 ## Default hotkeys
 
@@ -70,6 +70,19 @@ also works for windows that are floating because of a `float` rule.
 Windows that are minimized, hidden (e.g. minimized to the tray) or moved to
 another virtual desktop keep their place in the order. They get no tile while
 they are away and return to the same place when they come back.
+
+## Maximized windows
+
+Windows that are already maximized when TilingWM starts (or when they are
+tiled with `Ctrl+Alt+F`) are restored and tiled. If you maximize a tiled
+window yourself (`Win+Up`, double click on the title bar, maximize button),
+TilingWM respects that: the window stays maximized and the other windows share
+the screen behind it. As soon as you restore it, it returns to its tile.
+
+## Screen changes
+
+Changing the resolution or scaling, moving the taskbar or switching taskbar
+auto-hide re-tiles all windows to the new work area automatically.
 
 ## Configuration (`TilingWM.ini`)
 
@@ -124,7 +137,7 @@ A window is tiled only if all of these conditions hold (`_Filter_Check` /
 - not cloaked (`DWMWA_CLOAKED`) – excludes hidden UWP frames and windows on
   other virtual desktops
 - not a window of TilingWM itself, not a shell window (taskbar, desktop, start
-  menu, tooltips, …)
+  menu, tooltips, the "Not Responding" stand-in of hung apps, …)
 - not a tool window, no-activate window, dialog (`#32770`) or caption-less
   popup – unless a `tile` rule matches
 - not floating (manually toggled or by a `float` rule)
@@ -175,6 +188,10 @@ burst of events (e.g. an application opening several windows) results in a
 single layout pass. This also avoids reentrancy problems. The queues are
 guarded against being interrupted by another handler; if an event is ever
 dropped, the main loop recovers with a full rescan of all windows.
+
+Windows are moved asynchronously (`SWP_ASYNCWINDOWPOS`, `ShowWindowAsync`):
+a busy or hung application can never freeze TilingWM, and tiling never
+activates a window or steals the focus.
 
 Windows 11 draws invisible resize borders around windows. `Apply.au3` measures
 them by comparing `GetWindowRect` with `DWMWA_EXTENDED_FRAME_BOUNDS` and

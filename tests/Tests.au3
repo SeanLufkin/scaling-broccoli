@@ -114,6 +114,7 @@ Func _Test_Filter()
     _Assert(_Filter_Check(HWnd(0)) <> "", "null handle is not tileable")
     _Assert(_Filter_IsShellClass("Shell_TrayWnd"), "taskbar is a shell window")
     _Assert(Not _Filter_IsShellClass("Notepad"), "notepad is not a shell window")
+    _Assert(_Filter_IsShellClass("Ghost"), "DWM ghost window of a hung app is excluded")
 EndFunc   ;==>_Test_Filter
 
 Func _Test_Queue()
