@@ -30,6 +30,7 @@ _Test_Filter()
 _Test_Queue()
 _Test_Config()
 _Test_Colors()
+_Test_Neighbors()
 
 Global $sSummary = $g_iPassed & " passed, " & $g_iFailed & " failed"
 ConsoleWrite($sSummary & @CRLF)
@@ -211,3 +212,28 @@ Func _Test_Colors()
     $aFrame = _Border_CalcFrame($aWindow, 4, 0)
     _Assert($aFrame[4] = 0 And $aFrame[5] = 0, "border: square corners without radius")
 EndFunc   ;==>_Test_Colors
+
+Func _Test_Neighbors()
+    ; Fibonacci with 4 windows on 1000x800:
+    ;   +-----+-----+
+    ;   |     |  1  |
+    ;   |  0  +--+--+
+    ;   |     | 2| 3|
+    ;   +-----+--+--+
+    Local $aArea[4] = [0, 0, 1000, 800]
+    Local $a = _Layout_Fibonacci($aArea, 4)
+    _Assert(_Layout_FindNeighbor($a, 4, 0, "right") = 1, "neighbour: 0 right -> 1 (tie broken by order)")
+    _Assert(_Layout_FindNeighbor($a, 4, 0, "left") = -1, "neighbour: nothing left of 0")
+    _Assert(_Layout_FindNeighbor($a, 4, 3, "left") = 2, "neighbour: 3 left -> 2")
+    _Assert(_Layout_FindNeighbor($a, 4, 2, "left") = 0, "neighbour: 2 left -> 0")
+    _Assert(_Layout_FindNeighbor($a, 4, 2, "up") = 1, "neighbour: 2 up -> 1")
+    _Assert(_Layout_FindNeighbor($a, 4, 3, "up") = 1, "neighbour: 3 up -> 1")
+    _Assert(_Layout_FindNeighbor($a, 4, 1, "down") = 2, "neighbour: 1 down -> 2")
+    _Assert(_Layout_FindNeighbor($a, 4, 1, "up") = -1, "neighbour: nothing above 1")
+    _Assert(_Layout_FindNeighbor($a, 4, 0, "sideways") = -1, "neighbour: unknown direction")
+
+    ; With gaps the tiles do not touch; neighbours must still be found.
+    Local $g = _Layout_Compute(_Layout_Find("fibonacci"), $aArea, 4, 10, 10)
+    _Assert(_Layout_FindNeighbor($g, 4, 2, "right") = 3, "neighbour with gaps: 2 right -> 3")
+    _Assert(_Layout_FindNeighbor($g, 4, 3, "up") = 1, "neighbour with gaps: 3 up -> 1")
+EndFunc   ;==>_Test_Neighbors

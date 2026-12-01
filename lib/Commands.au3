@@ -29,6 +29,7 @@ Func _Commands_RegisterHotkeys()
         EndIf
         If $g_oHotkeyMap.Exists($sKey) Then
             _LogWarn("Hotkey " & $sKey & " is assigned twice; ignoring it for " & $sAction & ".")
+            $sFailed &= $sKey & " (" & $sAction & "): already used by " & $g_oHotkeyMap.Item($sKey) & @CRLF
             ContinueLoop
         EndIf
         If HotKeySet($sKey, "_Commands_OnHotkey") Then
@@ -36,18 +37,19 @@ Func _Commands_RegisterHotkeys()
             _LogDebug("Hotkey " & $sKey & " -> " & $sAction)
         Else
             _LogWarn("Could not register hotkey " & $sKey & " for " & $sAction & " (already used by another program?).")
-            $sFailed &= $sKey & " (" & $sAction & ")" & @CRLF
+            $sFailed &= $sKey & " (" & $sAction & "): used by another program" & @CRLF
         EndIf
     Next
     Return $sFailed
 EndFunc   ;==>_Commands_RegisterHotkeys
 
 ; Registers the hotkeys and shows a tray notification for the ones that are
-; already taken by another program, so the user notices without the log.
+; already taken (by another program or another action), so the user notices
+; without the log.
 Func _Commands_RegisterHotkeysAndNotify()
     Local $sFailed = _Commands_RegisterHotkeys()
     If $sFailed <> "" Then
-        TrayTip("TilingWM: hotkeys not available", "Already used by another program:" & @CRLF & $sFailed & _
+        TrayTip("TilingWM: hotkeys not available", $sFailed & _
                 "Choose other keys in the settings (double click the tray icon).", 10, 2)
     EndIf
 EndFunc   ;==>_Commands_RegisterHotkeysAndNotify
@@ -77,6 +79,22 @@ EndFunc   ;==>_Commands_Execute
 ; Commands. Signature: _Cmd_<Action>($hWnd) where $hWnd is the window that was
 ; active when the hotkey was pressed.
 ; =============================================================================
+
+Func _Cmd_FocusLeft($hWnd)
+    _Core_FocusDirection($hWnd, "left")
+EndFunc   ;==>_Cmd_FocusLeft
+
+Func _Cmd_FocusRight($hWnd)
+    _Core_FocusDirection($hWnd, "right")
+EndFunc   ;==>_Cmd_FocusRight
+
+Func _Cmd_FocusUp($hWnd)
+    _Core_FocusDirection($hWnd, "up")
+EndFunc   ;==>_Cmd_FocusUp
+
+Func _Cmd_FocusDown($hWnd)
+    _Core_FocusDirection($hWnd, "down")
+EndFunc   ;==>_Cmd_FocusDown
 
 Func _Cmd_MoveLeft($hWnd)
     _Core_MoveInOrder($hWnd, -1)

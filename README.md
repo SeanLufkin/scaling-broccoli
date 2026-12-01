@@ -39,8 +39,12 @@ you want to tile those windows too.
 
 | Hotkey               | Action        | Description                                                     |
 |----------------------|---------------|-----------------------------------------------------------------|
-| `Ctrl+Alt+Left`      | `MoveLeft`    | Swap the active window with its previous neighbour in the order |
-| `Ctrl+Alt+Right`     | `MoveRight`   | Swap the active window with its next neighbour in the order     |
+| `Ctrl+Alt+Left`      | `FocusLeft`   | Focus the window to the left                                    |
+| `Ctrl+Alt+Right`     | `FocusRight`  | Focus the window to the right                                   |
+| `Ctrl+Alt+Up`        | `FocusUp`     | Focus the window above                                          |
+| `Ctrl+Alt+Down`      | `FocusDown`   | Focus the window below                                          |
+| `Ctrl+Alt+Shift+Left`  | `MoveLeft`  | Swap the active window with its previous neighbour in the order |
+| `Ctrl+Alt+Shift+Right` | `MoveRight` | Swap the active window with its next neighbour in the order     |
 | `Ctrl+Alt+F`         | `ToggleFloat` | Toggle the active window between tiled and floating             |
 | `Ctrl+Alt+L`         | `NextLayout`  | Switch to the next registered layout                            |
 | `Ctrl+Alt+R`         | `Retile`      | Rescan all windows, retry unmovable ones, re-apply the layout   |
@@ -50,6 +54,19 @@ you want to tile those windows too.
 Hotkeys are configured in the `[Hotkeys]` section using AutoIt `HotKeySet`
 syntax: `^` = Ctrl, `!` = Alt, `+` = Shift, `#` = Win. An empty value disables
 a hotkey.
+
+The focus hotkeys find the neighbouring window by the position of the tiles
+on the screen, so they work with every layout. If the active window is not
+tiled (floating, or no managed window is active), the first tile gets the
+focus. As in most tiling window managers, the arrow keys move the focus and
+Shift + arrow keys move the window. (Before version 0.5.0, `Ctrl+Alt+Left/Right`
+moved the window; an existing `TilingWM.ini` with these old defaults is
+updated automatically once.)
+
+Note: some applications use `Ctrl+Alt+Up/Down` themselves (e.g. VS Code: add
+cursor above/below), and some older Intel graphics drivers use
+`Ctrl+Alt+arrow keys` to rotate the screen. TilingWM takes these combinations
+while it runs; change them in the settings window if needed.
 
 **Keyboard layouts with AltGr (e.g. German):** Windows treats AltGr as
 Ctrl+Alt. A hotkey `Ctrl+Alt+<key>` therefore also catches `AltGr+<key>`, and

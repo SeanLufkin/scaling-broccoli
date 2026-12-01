@@ -530,6 +530,38 @@ Func _Core_MoveInOrder($hWnd, $iDirection)
 EndFunc   ;==>_Core_MoveInOrder
 
 ; -----------------------------------------------------------------------------
+; Moves the focus to the neighbouring tile in a direction (issue #5). The
+; neighbour is found geometrically from the last layout pass, so it works
+; with every layout. If the active window has no tile (floating, unmanaged,
+; desktop), the first tile is focused.
+; -----------------------------------------------------------------------------
+Func _Core_FocusDirection($hActive, $sDirection)
+    If $g_iLastTileCount = 0 Then Return
+    Local $aRects[$g_iLastTileCount][4], $iSource = -1
+    Local $sActiveKey = _Model_Key($hActive)
+    For $i = 0 To $g_iLastTileCount - 1
+        For $j = 0 To 3
+            $aRects[$i][$j] = $g_aLastTiles[$i][$j + 1]
+        Next
+        If _Model_Key($g_aLastTiles[$i][0]) = $sActiveKey Then $iSource = $i
+    Next
+
+    Local $iTarget = 0
+    If $iSource >= 0 Then $iTarget = _Layout_FindNeighbor($aRects, $g_iLastTileCount, $iSource, $sDirection)
+    If $iTarget < 0 Then
+        _LogDebug("Focus " & $sDirection & ": no window in that direction.")
+        Return
+    EndIf
+    Local $hTarget = $g_aLastTiles[$iTarget][0]
+    ; The tiles are from the last layout pass; skip a window that has gone.
+    If Not _Model_IsTiled($hTarget) Or Not _Core_GetsTile($hTarget) Then Return
+    _LogDebug("Focus " & $sDirection & ": " & _Core_Describe($hTarget))
+    ; WinActivate uses the usual workarounds for the foreground lock; the
+    ; hotkey press gives this process the right to change the foreground.
+    WinActivate($hTarget)
+EndFunc   ;==>_Core_FocusDirection
+
+; -----------------------------------------------------------------------------
 ; Toggles a window between tiled and floating (manual / temporary).
 ; Floating: leaves the order and returns to its geometry from before tiling.
 ; Tiled again: current geometry is remembered, window is appended to the order.

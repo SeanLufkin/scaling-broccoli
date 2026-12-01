@@ -138,6 +138,65 @@ Func _Layout_ApplyGaps($aRects, $aArea, $iGap)
     Return $aRects
 EndFunc   ;==>_Layout_ApplyGaps
 
+; -----------------------------------------------------------------------------
+; Finds the neighbouring tile of tile $iSource in a direction ("left",
+; "right", "up", "down"). Works on the computed rectangles, so it is
+; independent of the layout. Pure function.
+;
+;   $aRects  2D array [n][4] of [x, y, w, h]; $iCount valid rows
+;   Returns  index of the neighbour or -1.
+;
+; A candidate must lie completely on that side of the source (1 px tolerance)
+; and overlap it on the other axis. The nearest candidate wins; on a tie the
+; one whose centre is closest to the source centre on the other axis.
+; -----------------------------------------------------------------------------
+Func _Layout_FindNeighbor($aRects, $iCount, $iSource, $sDirection)
+    If $iSource < 0 Or $iSource >= $iCount Then Return -1
+    Local $iSL = $aRects[$iSource][0], $iST = $aRects[$iSource][1]
+    Local $iSR = $iSL + $aRects[$iSource][2], $iSB = $iST + $aRects[$iSource][3]
+    Local $fSCX = ($iSL + $iSR) / 2, $fSCY = ($iST + $iSB) / 2
+    Local $iBest = -1, $fBestDist = 0, $fBestPerp = 0
+    Local $iL, $iT, $iR, $iB, $fDist, $fPerp, $bOverlap
+    For $i = 0 To $iCount - 1
+        If $i = $iSource Then ContinueLoop
+        $iL = $aRects[$i][0]
+        $iT = $aRects[$i][1]
+        $iR = $iL + $aRects[$i][2]
+        $iB = $iT + $aRects[$i][3]
+        Switch $sDirection
+            Case "left"
+                If $iR > $iSL + 1 Then ContinueLoop
+                $bOverlap = ($iT < $iSB And $iB > $iST)
+                $fDist = $iSL - $iR
+                $fPerp = Abs(($iT + $iB) / 2 - $fSCY)
+            Case "right"
+                If $iL < $iSR - 1 Then ContinueLoop
+                $bOverlap = ($iT < $iSB And $iB > $iST)
+                $fDist = $iL - $iSR
+                $fPerp = Abs(($iT + $iB) / 2 - $fSCY)
+            Case "up"
+                If $iB > $iST + 1 Then ContinueLoop
+                $bOverlap = ($iL < $iSR And $iR > $iSL)
+                $fDist = $iST - $iB
+                $fPerp = Abs(($iL + $iR) / 2 - $fSCX)
+            Case "down"
+                If $iT < $iSB - 1 Then ContinueLoop
+                $bOverlap = ($iL < $iSR And $iR > $iSL)
+                $fDist = $iT - $iSB
+                $fPerp = Abs(($iL + $iR) / 2 - $fSCX)
+            Case Else
+                Return -1
+        EndSwitch
+        If Not $bOverlap Then ContinueLoop
+        If $iBest < 0 Or $fDist < $fBestDist Or ($fDist = $fBestDist And $fPerp < $fBestPerp) Then
+            $iBest = $i
+            $fBestDist = $fDist
+            $fBestPerp = $fPerp
+        EndIf
+    Next
+    Return $iBest
+EndFunc   ;==>_Layout_FindNeighbor
+
 ; Helper for layouts: writes one rectangle into a result array.
 Func _Layout_SetRect(ByRef $aRects, $iIndex, $iX, $iY, $iW, $iH)
     $aRects[$iIndex][0] = $iX

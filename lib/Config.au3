@@ -57,9 +57,15 @@ Global $g_iBorderWidth = $CFG_DEFAULT_BORDERWIDTH  ; wide frame in px, 0 = thin 
 ; Ctrl+Alt+<key> must therefore not use keys that type a character with AltGr
 ; (German: Q = @, E = EUR, M = micro, 2 3 7 8 9 0 sharp-s + <), or that
 ; character can no longer be typed.
-Global Const $CFG_HOTKEY_DEFAULTS[7][3] = [ _
-        ["MoveLeft", "^!{LEFT}", "Move window left in the order"], _
-        ["MoveRight", "^!{RIGHT}", "Move window right in the order"], _
+; Convention of tiling window managers: modifier + arrow moves the focus,
+; modifier + Shift + arrow moves the window.
+Global Const $CFG_HOTKEY_DEFAULTS[11][3] = [ _
+        ["FocusLeft", "^!{LEFT}", "Focus window to the left"], _
+        ["FocusRight", "^!{RIGHT}", "Focus window to the right"], _
+        ["FocusUp", "^!{UP}", "Focus window above"], _
+        ["FocusDown", "^!{DOWN}", "Focus window below"], _
+        ["MoveLeft", "^!+{LEFT}", "Move window left in the order"], _
+        ["MoveRight", "^!+{RIGHT}", "Move window right in the order"], _
         ["ToggleFloat", "^!f", "Toggle floating"], _
         ["NextLayout", "^!l", "Next layout"], _
         ["Retile", "^!r", "Rescan and re-tile"], _
@@ -67,6 +73,17 @@ Global Const $CFG_HOTKEY_DEFAULTS[7][3] = [ _
         ["Quit", "^!+q", "Quit TilingWM"]]
 ; Current hotkeys, same layout; column 1 is overwritten by the INI file.
 Global $g_aHotkeys = $CFG_HOTKEY_DEFAULTS
+
+; One-time migration of INI files written before the focus hotkeys existed
+; (version < 0.5.0): there, Ctrl+Alt+Left/Right moved the window. If such a
+; file still has these old defaults, they are changed to the new defaults
+; (Ctrl+Alt+Shift+Left/Right) so that they do not collide with the focus
+; hotkeys. Files that already contain FocusLeft are left alone.
+; [i][0] = action, [i][1] = old default, [i][2] = new default
+Global Const $CFG_HOTKEY_MIGRATIONS[2][3] = [ _
+        ["MoveLeft", "^!{LEFT}", "^!+{LEFT}"], _
+        ["MoveRight", "^!{RIGHT}", "^!+{RIGHT}"]]
+Global Const $CFG_HOTKEY_MIGRATION_MARKER = "FocusLeft"
 
 ; -----------------------------------------------------------------------------
 ; Loads the whole configuration (creates the file with defaults if needed).
@@ -95,6 +112,7 @@ Func _Config_Load()
     $g_iInactiveBorderRgb = _Config_ColorToRgb($g_sInactiveBorderColor)
     $g_iBorderWidth = _Config_ReadInt("General", "BorderWidth", $CFG_DEFAULT_BORDERWIDTH, $CFG_MIN_BORDERWIDTH, $CFG_MAX_BORDERWIDTH)
 
+    _Config_MigrateHotkeys()
     For $i = 0 To UBound($g_aHotkeys) - 1
         $g_aHotkeys[$i][1] = StringStripWS(IniRead($g_sConfigFile, "Hotkeys", $g_aHotkeys[$i][0], $CFG_HOTKEY_DEFAULTS[$i][1]), 3)
     Next
@@ -142,6 +160,30 @@ Func _Config_LoadRules()
         EndIf
     Next
 EndFunc   ;==>_Config_LoadRules
+
+; -----------------------------------------------------------------------------
+; See $CFG_HOTKEY_MIGRATIONS. Writes the migrated values (and the new focus
+; hotkeys, as the marker) to the INI file so the migration happens only once.
+; -----------------------------------------------------------------------------
+Func _Config_MigrateHotkeys()
+    Local Const $sMissing = "<missing>"
+    If IniRead($g_sConfigFile, "Hotkeys", $CFG_HOTKEY_MIGRATION_MARKER, $sMissing) <> $sMissing Then Return
+    Local $sValue
+    For $i = 0 To UBound($CFG_HOTKEY_MIGRATIONS) - 1
+        $sValue = StringStripWS(IniRead($g_sConfigFile, "Hotkeys", $CFG_HOTKEY_MIGRATIONS[$i][0], $sMissing), 3)
+        If $sValue = $CFG_HOTKEY_MIGRATIONS[$i][1] Then
+            IniWrite($g_sConfigFile, "Hotkeys", $CFG_HOTKEY_MIGRATIONS[$i][0], $CFG_HOTKEY_MIGRATIONS[$i][2])
+            _LogInfo("Hotkey " & $CFG_HOTKEY_MIGRATIONS[$i][0] & " changed from " & $CFG_HOTKEY_MIGRATIONS[$i][1] & " to " & _
+                    $CFG_HOTKEY_MIGRATIONS[$i][2] & " (Ctrl+Alt+arrow keys now move the focus).")
+        EndIf
+    Next
+    ; Write the default of every action that is not in the file yet.
+    For $i = 0 To UBound($CFG_HOTKEY_DEFAULTS) - 1
+        If IniRead($g_sConfigFile, "Hotkeys", $CFG_HOTKEY_DEFAULTS[$i][0], $sMissing) = $sMissing Then
+            IniWrite($g_sConfigFile, "Hotkeys", $CFG_HOTKEY_DEFAULTS[$i][0], $CFG_HOTKEY_DEFAULTS[$i][1])
+        EndIf
+    Next
+EndFunc   ;==>_Config_MigrateHotkeys
 
 ; -----------------------------------------------------------------------------
 ; Normalises a colour value to "#RRGGBB". Accepts "#RRGGBB", "RRGGBB" and
