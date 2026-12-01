@@ -46,6 +46,7 @@ Global $g_idSetRestoreOnExit = 0, $g_idSetDebug = 0, $g_idSetLogFile = 0
 ; Border colours: input field, preview label, "Pick..." button
 Global $g_idSetActiveColor = 0, $g_idSetActivePreview = 0, $g_idSetActivePick = 0
 Global $g_idSetInactiveColor = 0, $g_idSetInactivePreview = 0, $g_idSetInactivePick = 0
+Global $g_idSetBorderWidth = 0
 
 ; Hotkeys tab: one input per entry of $g_aHotkeys
 Global $g_aSetHotkeyInputs[1]
@@ -67,27 +68,27 @@ Func _Settings_Open()
     EndIf
 
     $g_fSettingsScale = _Settings_GetDpiScale()
-    $g_hSettingsGui = GUICreate("TilingWM Settings", __Settings_Px(500), __Settings_Px(520))
+    $g_hSettingsGui = GUICreate("TilingWM Settings", __Settings_Px(500), __Settings_Px(554))
     GUISetOnEvent($GUI_EVENT_CLOSE, "_Settings_OnCancel", $g_hSettingsGui)
 
-    GUICtrlCreateTab(__Settings_Px(8), __Settings_Px(8), __Settings_Px(484), __Settings_Px(442))
+    GUICtrlCreateTab(__Settings_Px(8), __Settings_Px(8), __Settings_Px(484), __Settings_Px(476))
     _Settings_CreateGeneralTab()
     _Settings_CreateHotkeysTab()
     _Settings_CreateRulesTab()
     GUICtrlCreateTabItem("") ; end of tab definitions
 
-    $g_idSetStatus = GUICtrlCreateLabel("", __Settings_Px(8), __Settings_Px(456), __Settings_Px(484), __Settings_Px(20))
+    $g_idSetStatus = GUICtrlCreateLabel("", __Settings_Px(8), __Settings_Px(490), __Settings_Px(484), __Settings_Px(20))
 
-    Local $idOpenIni = GUICtrlCreateButton("Open INI file", __Settings_Px(8), __Settings_Px(482), __Settings_Px(100), __Settings_Px(28))
+    Local $idOpenIni = GUICtrlCreateButton("Open INI file", __Settings_Px(8), __Settings_Px(516), __Settings_Px(100), __Settings_Px(28))
     GUICtrlSetOnEvent($idOpenIni, "_Settings_OnOpenIni")
     GUICtrlSetTip($idOpenIni, "Open TilingWM.ini in the default text editor")
-    Local $idDefaults = GUICtrlCreateButton("Defaults", __Settings_Px(116), __Settings_Px(482), __Settings_Px(80), __Settings_Px(28))
+    Local $idDefaults = GUICtrlCreateButton("Defaults", __Settings_Px(116), __Settings_Px(516), __Settings_Px(80), __Settings_Px(28))
     GUICtrlSetOnEvent($idDefaults, "_Settings_OnDefaults")
     GUICtrlSetTip($idDefaults, "Reset General and Hotkeys to their default values (rules stay unchanged)")
-    Local $idSave = GUICtrlCreateButton("Save", __Settings_Px(330), __Settings_Px(482), __Settings_Px(78), __Settings_Px(28))
+    Local $idSave = GUICtrlCreateButton("Save", __Settings_Px(330), __Settings_Px(516), __Settings_Px(78), __Settings_Px(28))
     GUICtrlSetOnEvent($idSave, "_Settings_OnSave")
     GUICtrlSetState($idSave, $GUI_DEFBUTTON)
-    Local $idCancel = GUICtrlCreateButton("Cancel", __Settings_Px(414), __Settings_Px(482), __Settings_Px(78), __Settings_Px(28))
+    Local $idCancel = GUICtrlCreateButton("Cancel", __Settings_Px(414), __Settings_Px(516), __Settings_Px(78), __Settings_Px(28))
     GUICtrlSetOnEvent($idCancel, "_Settings_OnCancel")
 
     _Settings_LoadCurrentValues()
@@ -136,9 +137,11 @@ Func _Settings_CreateGeneralTab()
     _Settings_CreateColorRow("Active window border:", __Settings_Px(356), $g_idSetActiveColor, $g_idSetActivePreview, $g_idSetActivePick)
     GUICtrlSetTip($g_idSetActiveColor, "Colour of the border around the active window, e.g. #3B82F6. Empty = off.")
     _Settings_CreateColorRow("Other windows border:", __Settings_Px(390), $g_idSetInactiveColor, $g_idSetInactivePreview, $g_idSetInactivePick)
-    GUICtrlSetTip($g_idSetInactiveColor, "Border colour of the other managed windows. Empty = Windows default.")
-    GUICtrlCreateLabel("Colours as #RRGGBB (Windows 11 only). Empty: active = no border, other = Windows default.", _
-            $iLabelX, __Settings_Px(420), __Settings_Px(450), __Settings_Px(20))
+    GUICtrlSetTip($g_idSetInactiveColor, "Border colour of the other managed windows (thin Windows 11 border). Empty = Windows default.")
+    $g_idSetBorderWidth = _Settings_CreateNumber("Active border width (px):", __Settings_Px(424), $CFG_MIN_BORDERWIDTH, $CFG_MAX_BORDERWIDTH)
+    GUICtrlSetTip($g_idSetBorderWidth, "Frame drawn in the gap around the active window; keep it <= the gap. 0 = only the thin Windows 11 border.")
+    GUICtrlCreateLabel("Colours as #RRGGBB. Empty: active = no border, other = Windows default.", _
+            $iLabelX, __Settings_Px(454), __Settings_Px(450), __Settings_Px(20))
 EndFunc   ;==>_Settings_CreateGeneralTab
 
 ; Label + colour input + preview + "Pick..." button (IDs returned via ByRef).
@@ -226,7 +229,7 @@ Func _Settings_LoadCurrentValues()
     _Settings_SetComboItems($g_idSetLayout, $g_sSetLayoutItems, $sCurrent)
 
     _Settings_SetGeneral($g_iGap, $g_iOuterGap, $g_iDebounceMs, $g_iDebounceMaxMs, $g_bRestoreOnExit, $g_bDebug, $g_sLogFileSetting, _
-            $g_sActiveBorderColor, $g_sInactiveBorderColor)
+            $g_sActiveBorderColor, $g_sInactiveBorderColor, $g_iBorderWidth)
     For $i = 0 To UBound($g_aHotkeys) - 1
         GUICtrlSetData($g_aSetHotkeyInputs[$i], $g_aHotkeys[$i][1])
     Next
@@ -244,7 +247,7 @@ Func _Settings_LoadCurrentValues()
     _Settings_SetStatus("", $SET_INFO_COLOR)
 EndFunc   ;==>_Settings_LoadCurrentValues
 
-Func _Settings_SetGeneral($iGap, $iOuterGap, $iDebounce, $iDebounceMax, $bRestoreOnExit, $bDebug, $sLogFile, $sActiveColor, $sInactiveColor)
+Func _Settings_SetGeneral($iGap, $iOuterGap, $iDebounce, $iDebounceMax, $bRestoreOnExit, $bDebug, $sLogFile, $sActiveColor, $sInactiveColor, $iBorderWidth)
     GUICtrlSetData($g_idSetGap, $iGap)
     GUICtrlSetData($g_idSetOuterGap, $iOuterGap)
     GUICtrlSetData($g_idSetDebounce, $iDebounce)
@@ -254,6 +257,7 @@ Func _Settings_SetGeneral($iGap, $iOuterGap, $iDebounce, $iDebounceMax, $bRestor
     GUICtrlSetData($g_idSetLogFile, $sLogFile)
     GUICtrlSetData($g_idSetActiveColor, $sActiveColor)
     GUICtrlSetData($g_idSetInactiveColor, $sInactiveColor)
+    GUICtrlSetData($g_idSetBorderWidth, $iBorderWidth)
     _Settings_UpdateColorPreviews()
 EndFunc   ;==>_Settings_SetGeneral
 
@@ -407,7 +411,7 @@ Func _Settings_OnDefaults()
     _Settings_SetComboItems($g_idSetLayout, $g_sSetLayoutItems, $CFG_DEFAULT_LAYOUT)
     _Settings_SetGeneral($CFG_DEFAULT_GAP, $CFG_DEFAULT_OUTERGAP, $CFG_DEFAULT_DEBOUNCE, $CFG_DEFAULT_DEBOUNCEMAX, _
             $CFG_DEFAULT_RESTOREONEXIT = 1, $CFG_DEFAULT_DEBUG = 1, $CFG_DEFAULT_LOGFILE, _
-            $CFG_DEFAULT_ACTIVEBORDER, $CFG_DEFAULT_INACTIVEBORDER)
+            $CFG_DEFAULT_ACTIVEBORDER, $CFG_DEFAULT_INACTIVEBORDER, $CFG_DEFAULT_BORDERWIDTH)
     For $i = 0 To UBound($CFG_HOTKEY_DEFAULTS) - 1
         GUICtrlSetData($g_aSetHotkeyInputs[$i], $CFG_HOTKEY_DEFAULTS[$i][1])
     Next
@@ -454,6 +458,7 @@ Func _Settings_OnSave()
     $sError &= _Settings_CheckNumber($g_idSetOuterGap, "Gap to the screen edge", $CFG_MIN_OUTERGAP, $CFG_MAX_OUTERGAP)
     $sError &= _Settings_CheckNumber($g_idSetDebounce, "Re-layout delay", $CFG_MIN_DEBOUNCE, $CFG_MAX_DEBOUNCE)
     $sError &= _Settings_CheckNumber($g_idSetDebounceMax, "Maximum re-layout delay", $CFG_MIN_DEBOUNCEMAX, $CFG_MAX_DEBOUNCEMAX)
+    $sError &= _Settings_CheckNumber($g_idSetBorderWidth, "Active border width", $CFG_MIN_BORDERWIDTH, $CFG_MAX_BORDERWIDTH)
     Local $sActiveColor = _Config_NormalizeColor(GUICtrlRead($g_idSetActiveColor))
     If @error Then $sError &= "Active window border must be a colour like #3B82F6 or empty. "
     Local $sInactiveColor = _Config_NormalizeColor(GUICtrlRead($g_idSetInactiveColor))
@@ -490,6 +495,7 @@ Func _Settings_OnSave()
     $oGeneral.Item("LogFile") = StringStripWS(GUICtrlRead($g_idSetLogFile), 3)
     $oGeneral.Item("ActiveBorderColor") = $sActiveColor
     $oGeneral.Item("InactiveBorderColor") = $sInactiveColor
+    $oGeneral.Item("BorderWidth") = Int(GUICtrlRead($g_idSetBorderWidth))
 
     If Not _Config_Save($oGeneral, $aHotkeys, $g_aSetRules, $g_iSetRuleCount) Then
         _Settings_SetStatus("Could not write " & $g_sConfigFile & " (file read-only?).", $SET_ERROR_COLOR)

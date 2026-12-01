@@ -93,22 +93,32 @@ the screen behind it. As soon as you restore it, it returns to its tile.
 
 ## Active window border
 
-On Windows 11 the active window gets a coloured border (default: blue
-`#3B82F6`), so you can see at a glance which window has the focus. All other
-managed windows keep the Windows default border, or get their own colour.
+The active window gets a coloured frame (default: blue `#3B82F6`, 4 pixels),
+so you can see at a glance which window has the focus.
 
-Both colours are set in the settings window (*General* tab, with a colour
+- The frame is drawn **around** the window, in the gap between tiles. Keep
+  `BorderWidth` less than or equal to `Gap`, otherwise it overlaps the
+  neighbouring window (it is click-through, though). It follows the window
+  while you drag it and disappears while the window is minimized or
+  maximized.
+- On Windows 11 the window's own (1 pixel) border is coloured as well. With
+  `BorderWidth=0` only this thin border is shown.
+- All other managed windows keep the Windows default border, or get
+  `InactiveBorderColor` (thin Windows 11 border only).
+
+All settings are in the settings window (*General* tab, with a colour
 picker) or in `TilingWM.ini`:
 
 ```ini
 ActiveBorderColor=#3B82F6
 InactiveBorderColor=
+BorderWidth=4
 ```
 
-An empty `ActiveBorderColor` turns the feature off. Only windows managed by
+An empty `ActiveBorderColor` turns the frame off. Only windows managed by
 TilingWM are coloured; when TilingWM exits, all borders get their normal
-colour back. The border does not change the window size, so the tiling is not
-affected. On Windows 10 the setting has no effect.
+colour back. The frame does not change the window size, so the tiling is not
+affected.
 
 ## Screen changes
 
@@ -158,6 +168,7 @@ Debug=0               ; 1 = verbose DEBUG logging
 LogFile=              ; e.g. TilingWM.log; empty = console only
 ActiveBorderColor=#3B82F6  ; border of the active window; empty = off
 InactiveBorderColor=  ; border of the other managed windows; empty = default
+BorderWidth=4         ; frame around the active window in px; 0 = thin border only
 ```
 
 (Inline comments are shown here for documentation only. In the real INI file,
@@ -229,6 +240,7 @@ lib/
   Layouts.au3         layout registry + pure layout functions    (layout)
   WorkArea.au3        work area per monitor                      (layout input)
   Apply.au3           moving windows, Windows 11 frame correction (apply)
+  Border.au3          coloured frame around the active window      (apply)
   Core.au3            glue: events -> model -> layout -> apply, drag & drop
   Commands.au3        hotkeys and _Cmd_* command functions
   SettingsGui.au3     settings window (writes the INI, then ReloadConfig)

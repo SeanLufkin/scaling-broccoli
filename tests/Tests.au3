@@ -16,6 +16,7 @@ Opt("MustDeclareVars", 1)
 #include "..\lib\Layouts.au3"
 #include "..\lib\Config.au3"
 #include "..\lib\Apply.au3"
+#include "..\lib\Border.au3"
 
 Global $g_iPassed = 0, $g_iFailed = 0
 Global $g_sFailures = ""   ; names of failed tests, shown in the message box
@@ -200,4 +201,12 @@ Func _Test_Colors()
     _Assert(_Config_ColorToRgb("") = -1, "empty colour to -1")
     Local $iRef = _Apply_RgbToColorRef(0x112233)
     _Assert($iRef = 0x332211, "RGB to COLORREF swaps red and blue (got 0x" & Hex($iRef, 6) & ")")
+
+    ; Frame bars around a 100x50 window at 10,20 with width 4.
+    Local $aFrame[4] = [10, 20, 100, 50]
+    Local $aBars = _Border_CalcBars($aFrame, 4)
+    _AssertRect($aBars, 0, 6, 16, 108, 4, "border: top bar")
+    _AssertRect($aBars, 1, 6, 70, 108, 4, "border: bottom bar")
+    _AssertRect($aBars, 2, 6, 20, 4, 50, "border: left bar")
+    _AssertRect($aBars, 3, 110, 20, 4, 50, "border: right bar")
 EndFunc   ;==>_Test_Colors

@@ -31,7 +31,8 @@ Global $g_aLastTiles[1][5]
 Global $g_iLastTileCount = 0
 
 ; --- Coloured border of the active window (Windows 11 DWM border colour) -------
-Global $g_bBorderSupported = False   ; set by _Core_InitBorders (Windows 11 only)
+Global $g_bBorderSupported = False   ; native DWM border colour available (Windows 11)
+Global $g_bBorderOverlayDirty = False ; the wide frame (Border.au3) must be redrawn
 Global $g_bBordersTouched = False    ; True once any border colour was changed
 Global $g_hBorderWnd = 0             ; window that currently shows the active colour
 
@@ -118,12 +119,19 @@ Func _Core_ProcessEvents()
     WEnd
     $iDropped = _Queue_TakeDroppedCommands()
     If $iDropped > 0 Then _LogWarn($iDropped & " hotkey press(es) were dropped, please press again.")
+
+    ; At most one redraw of the wide frame per loop, however many events
+    ; (e.g. while the active window is dragged) touched it.
+    If $g_bBorderOverlayDirty Then _Core_UpdateBorderOverlay()
 EndFunc   ;==>_Core_ProcessEvents
 
 Func _Core_HandleEvent($iType, $hWnd)
     ; Redraw and location events arrive in large numbers (e.g. hundreds while
     ; a window is dragged) and are not logged individually.
     If $iType <> $EVT_WINDOW_REDRAW And $iType <> $EVT_LOCATION_CHANGED Then _LogDebug("Event " & _Queue_EventName($iType) & " " & String($hWnd))
+    ; Anything that happens to the framed window (move, resize, minimize,
+    ; hide, close ...) means the frame has to follow.
+    If _Model_Key($hWnd) = _Model_Key($g_hBorderWnd) Then $g_bBorderOverlayDirty = True
 
     Switch $iType
         Case $EVT_WINDOW_DESTROYED, $EVT_OBJECT_DESTROYED
@@ -388,6 +396,7 @@ Func _Core_Relayout()
 
     ; A window dropped out of the tiling -> the others can use its space.
     If $bRetry Then _Core_RequestLayout()
+    $g_bBorderOverlayDirty = True
 EndFunc   ;==>_Core_Relayout
 
 ; Returns the index into $g_aLastTiles containing the point, or -1.
@@ -613,14 +622,18 @@ EndFunc   ;==>_Core_ReapplyRules
 ; =============================================================================
 
 Func _Core_InitBorders()
+    _Border_Init()
     $g_bBorderSupported = (@OSBuild >= 22000)
     If Not $g_bBorderSupported And ($g_iActiveBorderRgb >= 0 Or $g_iInactiveBorderRgb >= 0) Then
-        _LogInfo("Coloured window borders need Windows 11; the border colour settings are ignored.")
+        _LogInfo("The thin native border colour needs Windows 11; only the wide frame (BorderWidth) is shown.")
     EndIf
 EndFunc   ;==>_Core_InitBorders
 
+; True if any border feature is configured. The native colour additionally
+; needs Windows 11 (checked in _Core_ApplyBorder); the wide frame works on
+; Windows 10 as well.
 Func _Core_BordersEnabled()
-    Return $g_bBorderSupported And ($g_iActiveBorderRgb >= 0 Or $g_iInactiveBorderRgb >= 0)
+    Return $g_iActiveBorderRgb >= 0 Or $g_iInactiveBorderRgb >= 0
 EndFunc   ;==>_Core_BordersEnabled
 
 ; Sets the active or inactive colour (-1 = system default) on one window.
@@ -657,24 +670,48 @@ Func _Core_UpdateFocusBorder()
         _Core_ApplyBorder($hForeground, True)
         $g_hBorderWnd = $hForeground
     EndIf
+    $g_bBorderOverlayDirty = True
 EndFunc   ;==>_Core_UpdateFocusBorder
+
+; -----------------------------------------------------------------------------
+; Shows the wide frame (Border.au3) around the active managed window, or hides
+; it when there is none, the feature is off, or the window is minimized,
+; hidden, cloaked or maximized (a maximized window has no room for a frame).
+; -----------------------------------------------------------------------------
+Func _Core_UpdateBorderOverlay()
+    $g_bBorderOverlayDirty = False
+    If $g_iBorderWidth <= 0 Or $g_iActiveBorderRgb < 0 Or _Core_IsNullHandle($g_hBorderWnd) _
+            Or Not _Model_Has($g_hBorderWnd) Or Not _Filter_IsPresent($g_hBorderWnd) Or _W32_IsZoomed($g_hBorderWnd) Then
+        _Border_Hide()
+        Return
+    EndIf
+    Local $aFrame = _W32_GetExtendedFrameBounds($g_hBorderWnd)
+    If @error Then $aFrame = _W32_GetWindowRect($g_hBorderWnd)
+    If Not IsArray($aFrame) Then
+        _Border_Hide()
+        Return
+    EndIf
+    _Border_Show($g_hBorderWnd, $aFrame, $g_iBorderWidth, $g_iActiveBorderRgb)
+EndFunc   ;==>_Core_UpdateBorderOverlay
 
 ; Re-applies the colours to all managed windows (after the settings changed;
 ; also resets them to the default when the feature was switched off).
 Func _Core_RefreshAllBorders()
-    If Not $g_bBorderSupported Then Return
-    If Not _Core_BordersEnabled() And Not $g_bBordersTouched Then Return
-    Local $aKeys = _Model_Keys(), $hWnd
-    For $sKey In $aKeys
-        $hWnd = _Model_KeyToHwnd($sKey)
-        If _W32_IsWindow($hWnd) Then _Core_ApplyBorder($hWnd, False)
-    Next
+    If $g_bBorderSupported And (_Core_BordersEnabled() Or $g_bBordersTouched) Then
+        Local $aKeys = _Model_Keys(), $hWnd
+        For $sKey In $aKeys
+            $hWnd = _Model_KeyToHwnd($sKey)
+            If _W32_IsWindow($hWnd) Then _Core_ApplyBorder($hWnd, False)
+        Next
+    EndIf
     $g_hBorderWnd = 0
     _Core_UpdateFocusBorder()
+    _Core_UpdateBorderOverlay() ; also hides the frame when it was switched off
 EndFunc   ;==>_Core_RefreshAllBorders
 
 ; Gives all managed windows the system default border back (on exit).
 Func _Core_ResetAllBorders()
+    _Border_Shutdown()
     If Not $g_bBordersTouched Then Return
     Local $aKeys = _Model_Keys(), $hWnd
     For $sKey In $aKeys

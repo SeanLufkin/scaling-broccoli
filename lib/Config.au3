@@ -8,7 +8,7 @@
 ; Sections:
 ;   [General]   Layout, Gap, OuterGap, DebounceMs, DebounceMaxMs,
 ;               RestoreOnExit, Debug, LogFile, ActiveBorderColor,
-;               InactiveBorderColor
+;               InactiveBorderColor, BorderWidth
 ;   [Hotkeys]   <Action>=<AutoIt HotKeySet string>
 ;   [Rule.<n>]  Process, Class, Action (float | tile | ignore)
 ;
@@ -30,6 +30,7 @@ Global Const $CFG_DEFAULT_DEBUG = 0
 Global Const $CFG_DEFAULT_LOGFILE = ""
 Global Const $CFG_DEFAULT_ACTIVEBORDER = "#3B82F6"  ; "" = no coloured border
 Global Const $CFG_DEFAULT_INACTIVEBORDER = ""       ; "" = system default border
+Global Const $CFG_DEFAULT_BORDERWIDTH = 4, $CFG_MIN_BORDERWIDTH = 0, $CFG_MAX_BORDERWIDTH = 30
 
 ; --- Current values ([General]) --------------------------------------------------
 Global $g_sLayoutName = $CFG_DEFAULT_LAYOUT
@@ -45,6 +46,7 @@ Global $g_sActiveBorderColor = $CFG_DEFAULT_ACTIVEBORDER
 Global $g_sInactiveBorderColor = $CFG_DEFAULT_INACTIVEBORDER
 Global $g_iActiveBorderRgb = -1
 Global $g_iInactiveBorderRgb = -1
+Global $g_iBorderWidth = $CFG_DEFAULT_BORDERWIDTH  ; wide frame in px, 0 = thin native border only
 
 ; --- [Hotkeys] ----------------------------------------------------------------
 ; [i][0] = action name (resolved to the function _Cmd_<Action>)
@@ -91,6 +93,7 @@ Func _Config_Load()
     $g_sInactiveBorderColor = _Config_ReadColor("InactiveBorderColor", $CFG_DEFAULT_INACTIVEBORDER)
     $g_iActiveBorderRgb = _Config_ColorToRgb($g_sActiveBorderColor)
     $g_iInactiveBorderRgb = _Config_ColorToRgb($g_sInactiveBorderColor)
+    $g_iBorderWidth = _Config_ReadInt("General", "BorderWidth", $CFG_DEFAULT_BORDERWIDTH, $CFG_MIN_BORDERWIDTH, $CFG_MAX_BORDERWIDTH)
 
     For $i = 0 To UBound($g_aHotkeys) - 1
         $g_aHotkeys[$i][1] = StringStripWS(IniRead($g_sConfigFile, "Hotkeys", $g_aHotkeys[$i][0], $CFG_HOTKEY_DEFAULTS[$i][1]), 3)
@@ -265,6 +268,9 @@ Func _Config_DefaultText()
     $s &= "ActiveBorderColor=" & $CFG_DEFAULT_ACTIVEBORDER & @CRLF
     $s &= "; Border colour of the other managed windows, as #RRGGBB. Empty = Windows default." & @CRLF
     $s &= "InactiveBorderColor=" & $CFG_DEFAULT_INACTIVEBORDER & @CRLF
+    $s &= "; Thickness in pixels of the frame around the active window (drawn in the gap" & @CRLF
+    $s &= "; between windows, so keep it <= Gap). 0 = only the thin Windows 11 border." & @CRLF
+    $s &= "BorderWidth=" & $CFG_DEFAULT_BORDERWIDTH & @CRLF
     $s &= @CRLF
     $s &= "[Hotkeys]" & @CRLF
     $s &= "; AutoIt HotKeySet syntax: ^ = Ctrl, ! = Alt, + = Shift, # = Win, e.g. ^!{LEFT}" & @CRLF

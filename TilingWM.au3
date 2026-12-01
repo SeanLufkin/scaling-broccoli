@@ -31,6 +31,7 @@ Opt("GUIOnEventMode", 1)   ; settings window runs in event mode (non-modal)
 #include "lib\Layouts.au3"
 #include "lib\WorkArea.au3"
 #include "lib\Apply.au3"
+#include "lib\Border.au3"
 #include "lib\Core.au3"
 #include "lib\Commands.au3"
 #include "lib\Hooks.au3"
@@ -38,7 +39,7 @@ Opt("GUIOnEventMode", 1)   ; settings window runs in event mode (non-modal)
 #include "lib\Tray.au3"
 
 Global Const $APP_NAME = "TilingWM"
-Global Const $APP_VERSION = "0.3.0"
+Global Const $APP_VERSION = "0.4.0"
 
 _Main()
 
