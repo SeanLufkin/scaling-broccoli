@@ -117,6 +117,9 @@ Func _Test_Filter()
     _Assert(_Filter_IsShellClass("Shell_TrayWnd"), "taskbar is a shell window")
     _Assert(Not _Filter_IsShellClass("Notepad"), "notepad is not a shell window")
     _Assert(_Filter_IsShellClass("Ghost"), "DWM ghost window of a hung app is excluded")
+    _Assert(_Model_KeyToHwnd(_Model_Key(HWnd(0x2E0094))) = HWnd(0x2E0094), "window key round trip")
+    _Assert(Dec(StringTrimLeft(String(HWnd(0x2E0094)), 2), 2) = 0x2E0094, "handle to number")
+    _Assert(Dec(StringTrimLeft(String(HWnd(0)), 2), 2) = 0, "null handle to number")
 EndFunc   ;==>_Test_Filter
 
 Func _Test_Queue()
