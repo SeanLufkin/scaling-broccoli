@@ -27,7 +27,8 @@ preview.
 3. On the first start `TilingWM.ini` is created next to the script with
    default values. `TilingWM.example.ini` shows the same content.
 4. All visible application windows are tiled immediately.
-5. Quit with `Ctrl+Alt+Q` or via the AutoIt tray icon → *Exit*.
+5. Double click the tray icon to open the **settings window**. Quit with
+   `Ctrl+Alt+Q` or via the tray menu (right click) → *Exit*.
 
 Windows of elevated programs (started "as administrator") cannot be moved by a
 non-elevated process. TilingWM detects them, logs a warning and leaves them
@@ -84,7 +85,36 @@ the screen behind it. As soon as you restore it, it returns to its tile.
 Changing the resolution or scaling, moving the taskbar or switching taskbar
 auto-hide re-tiles all windows to the new work area automatically.
 
+## Settings window
+
+Double click the TilingWM tray icon (or right click → *Settings...*) to open
+the settings window. It has three tabs:
+
+- **General** – layout, gaps, re-layout delays, restore on exit, debug logging
+  and log file
+- **Hotkeys** – the key combination of every action
+- **Rules** – add, change, remove and reorder rules (first match wins)
+
+*Save* validates the input, writes `TilingWM.ini` and applies the changes
+immediately, without restarting TilingWM. Changed rules also apply to windows
+that are already open (except windows you toggled manually). *Defaults* resets
+the General and Hotkeys tabs, *Open INI file* opens the file in your text
+editor.
+
+The tray menu (right click) offers:
+
+| Item              | Description                                                   |
+|-------------------|---------------------------------------------------------------|
+| *Settings...*     | Open the settings window (same as a double click)             |
+| *Reload settings* | Re-read `TilingWM.ini` after editing it in a text editor      |
+| *Retile*          | Rescan all windows and re-apply the layout                    |
+| *Exit*            | Quit TilingWM                                                 |
+
 ## Configuration (`TilingWM.ini`)
+
+All settings of the settings window are stored in `TilingWM.ini` and can also
+be edited with a text editor (use *Reload settings* in the tray menu
+afterwards).
 
 ```ini
 [General]
@@ -169,6 +199,8 @@ lib/
   Apply.au3           moving windows, Windows 11 frame correction (apply)
   Core.au3            glue: events -> model -> layout -> apply, drag & drop
   Commands.au3        hotkeys and _Cmd_* command functions
+  SettingsGui.au3     settings window (writes the INI, then ReloadConfig)
+  Tray.au3            tray icon and menu
 tests/Tests.au3       unit tests for pure functions
 ```
 
@@ -230,8 +262,8 @@ Optionally add a test for the new function to `tests/Tests.au3`.
 
 ## Not part of version 1
 
-Multiple monitors, virtual workspaces, a drop preview while dragging, a
-graphical configuration window, and layouts other than Fibonacci. The model
+Multiple monitors, virtual workspaces, a drop preview while dragging, and
+layouts other than Fibonacci. The model
 already contains `Monitor` and `Workspace` fields, `_WorkArea_Get()` takes a
 monitor index, and the last computed tiles are kept in `$g_aLastTiles` for a
 future preview.

@@ -14,6 +14,7 @@ Opt("MustDeclareVars", 1)
 #include "..\lib\WindowModel.au3"
 #include "..\lib\Filter.au3"
 #include "..\lib\Layouts.au3"
+#include "..\lib\Config.au3"
 
 Global $g_iPassed = 0, $g_iFailed = 0
 
@@ -24,6 +25,7 @@ _Test_Registry()
 _Test_Rules()
 _Test_Filter()
 _Test_Queue()
+_Test_Config()
 
 Global $sSummary = $g_iPassed & " passed, " & $g_iFailed & " failed"
 ConsoleWrite($sSummary & @CRLF)
@@ -145,3 +147,13 @@ Func _Test_Queue()
     _Assert(_Queue_PopCommand($hWnd, $sAction) And $sAction = "Quit", "command pop")
     _Assert(Not _Queue_PopCommand($hWnd, $sAction), "command queue empty again")
 EndFunc   ;==>_Test_Queue
+
+Func _Test_Config()
+    _Assert(_Config_IsValidInt("8", 0, 200), "valid number")
+    _Assert(_Config_IsValidInt(" 0 ", 0, 200), "number with spaces")
+    _Assert(Not _Config_IsValidInt("201", 0, 200), "number above range")
+    _Assert(Not _Config_IsValidInt("-1", 0, 200), "number below range")
+    _Assert(Not _Config_IsValidInt("abc", 0, 200), "text is not a number")
+    _Assert(Not _Config_IsValidInt("", 0, 200), "empty is not a number")
+    _Assert(UBound($g_aHotkeys) = UBound($CFG_HOTKEY_DEFAULTS), "hotkey table matches defaults")
+EndFunc   ;==>_Test_Config

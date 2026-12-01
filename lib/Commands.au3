@@ -96,6 +96,29 @@ Func _Cmd_DumpState($hWnd)
     _Core_DumpState()
 EndFunc   ;==>_Cmd_DumpState
 
+; Opens the settings window (tray double click / tray menu).
+Func _Cmd_OpenSettings($hWnd)
+    #forceref $hWnd
+    _Settings_Open()
+EndFunc   ;==>_Cmd_OpenSettings
+
+; -----------------------------------------------------------------------------
+; Re-reads TilingWM.ini and applies it without restart: logging, layout, gaps,
+; hotkeys and rules (rules are re-evaluated for open windows as well).
+; Sent by the settings window after saving and by the tray menu.
+; -----------------------------------------------------------------------------
+Func _Cmd_ReloadConfig($hWnd)
+    #forceref $hWnd
+    _LogInfo("Reloading settings.")
+    _Commands_UnregisterHotkeys()
+    _Config_Load()
+    _Commands_RegisterHotkeys()
+    _Core_SelectLayout($g_sLayoutName)
+    _Core_ReapplyRules()
+    _Core_FullRescan() ; windows that a changed rule now allows
+    _Core_Relayout()
+EndFunc   ;==>_Cmd_ReloadConfig
+
 Func _Cmd_Quit($hWnd)
     #forceref $hWnd
     _LogInfo("Quit requested.")

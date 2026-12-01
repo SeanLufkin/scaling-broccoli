@@ -1,0 +1,457 @@
+#include-once
+; =============================================================================
+; SettingsGui.au3
+; Settings window: shows and edits everything from TilingWM.ini.
+;
+;   General  - layout, gaps, debounce timing, restore on exit, logging
+;   Hotkeys  - key combination per action
+;   Rules    - list of float / tile / ignore rules (order matters)
+;
+; The window is non-modal and runs in GUI OnEvent mode, so tiling keeps
+; working while it is open. Like every other handler, its event functions do
+; not touch the window model: "Save" validates the input, writes the INI file
+; via _Config_Save() and pushes the "ReloadConfig" command; the main loop then
+; reloads and applies the configuration.
+;
+; Opened by double clicking the tray icon or via the tray menu.
+; =============================================================================
+
+#include <GUIConstantsEx.au3>
+
+; --- Win32 / control constants (literal values to avoid extra includes) -------------
+Global Const $SET_ES_NUMBER = 0x2000
+Global Const $SET_CBS_DROPDOWNLIST = 0x0003
+Global Const $SET_WS_VSCROLL = 0x00200000
+Global Const $SET_LVS_EX_GRIDLINES = 0x0001
+Global Const $SET_LVS_EX_FULLROWSELECT = 0x0020
+Global Const $SET_LVM_GETNEXTITEM = 0x100C
+Global Const $SET_LVNI_SELECTED = 0x0002
+Global Const $SET_ERROR_COLOR = 0xC00000
+Global Const $SET_INFO_COLOR = 0x006000
+
+; --- State --------------------------------------------------------------------------
+Global $g_hSettingsGui = 0
+Global $g_fSettingsScale = 1.0     ; DPI scale factor for coordinates
+Global $g_idSetStatus = 0
+Global Const $SET_RULE_ACTIONS = $RULE_ACTION_FLOAT & "|" & $RULE_ACTION_TILE & "|" & $RULE_ACTION_IGNORE
+Global $g_sSetLayoutItems = ""     ; "|"-separated layout names for the combo box
+
+; General tab
+Global $g_idSetLayout = 0, $g_idSetGap = 0, $g_idSetOuterGap = 0
+Global $g_idSetDebounce = 0, $g_idSetDebounceMax = 0
+Global $g_idSetRestoreOnExit = 0, $g_idSetDebug = 0, $g_idSetLogFile = 0
+
+; Hotkeys tab: one input per entry of $g_aHotkeys
+Global $g_aSetHotkeyInputs[1]
+
+; Rules tab: working copy of the rules, edited in the window and saved at once
+Global $g_aSetRules[1][3], $g_iSetRuleCount = 0
+Global $g_aSetRuleItems[1]           ; list view item control IDs
+Global $g_idSetRuleList = 0, $g_idSetRuleProcess = 0, $g_idSetRuleClass = 0, $g_idSetRuleAction = 0
+
+; =============================================================================
+; Opening / closing
+; =============================================================================
+
+; Opens the settings window, or brings it to the front if it is already open.
+Func _Settings_Open()
+    If $g_hSettingsGui <> 0 Then
+        WinActivate($g_hSettingsGui)
+        Return
+    EndIf
+
+    $g_fSettingsScale = _Settings_GetDpiScale()
+    $g_hSettingsGui = GUICreate("TilingWM Settings", __Settings_Px(500), __Settings_Px(450))
+    GUISetOnEvent($GUI_EVENT_CLOSE, "_Settings_OnCancel", $g_hSettingsGui)
+
+    GUICtrlCreateTab(__Settings_Px(8), __Settings_Px(8), __Settings_Px(484), __Settings_Px(372))
+    _Settings_CreateGeneralTab()
+    _Settings_CreateHotkeysTab()
+    _Settings_CreateRulesTab()
+    GUICtrlCreateTabItem("") ; end of tab definitions
+
+    $g_idSetStatus = GUICtrlCreateLabel("", __Settings_Px(8), __Settings_Px(386), __Settings_Px(484), __Settings_Px(20))
+
+    Local $idOpenIni = GUICtrlCreateButton("Open INI file", __Settings_Px(8), __Settings_Px(412), __Settings_Px(100), __Settings_Px(28))
+    GUICtrlSetOnEvent($idOpenIni, "_Settings_OnOpenIni")
+    GUICtrlSetTip($idOpenIni, "Open TilingWM.ini in the default text editor")
+    Local $idDefaults = GUICtrlCreateButton("Defaults", __Settings_Px(116), __Settings_Px(412), __Settings_Px(80), __Settings_Px(28))
+    GUICtrlSetOnEvent($idDefaults, "_Settings_OnDefaults")
+    GUICtrlSetTip($idDefaults, "Reset General and Hotkeys to their default values (rules stay unchanged)")
+    Local $idSave = GUICtrlCreateButton("Save", __Settings_Px(330), __Settings_Px(412), __Settings_Px(78), __Settings_Px(28))
+    GUICtrlSetOnEvent($idSave, "_Settings_OnSave")
+    GUICtrlSetState($idSave, $GUI_DEFBUTTON)
+    Local $idCancel = GUICtrlCreateButton("Cancel", __Settings_Px(414), __Settings_Px(412), __Settings_Px(78), __Settings_Px(28))
+    GUICtrlSetOnEvent($idCancel, "_Settings_OnCancel")
+
+    _Settings_LoadCurrentValues()
+    GUISetState(@SW_SHOW, $g_hSettingsGui)
+    _LogDebug("Settings window opened.")
+EndFunc   ;==>_Settings_Open
+
+Func _Settings_Close()
+    If $g_hSettingsGui = 0 Then Return
+    GUIDelete($g_hSettingsGui) ; also destroys all controls
+    $g_hSettingsGui = 0
+    $g_iSetRuleCount = 0
+    ; Forget the control IDs, they are invalid now and may be reused.
+    ReDim $g_aSetRuleItems[1]
+    $g_aSetRuleItems[0] = 0
+EndFunc   ;==>_Settings_Close
+
+; =============================================================================
+; Tabs
+; =============================================================================
+
+Func _Settings_CreateGeneralTab()
+    GUICtrlCreateTabItem("General")
+    Local $iLabelX = __Settings_Px(24), $iFieldX = __Settings_Px(220)
+
+    GUICtrlCreateLabel("Layout:", $iLabelX, __Settings_Px(52), __Settings_Px(190), __Settings_Px(20))
+    $g_idSetLayout = GUICtrlCreateCombo("", $iFieldX, __Settings_Px(48), __Settings_Px(160), __Settings_Px(200), BitOR($SET_CBS_DROPDOWNLIST, $SET_WS_VSCROLL))
+
+    $g_idSetGap = _Settings_CreateNumber("Gap between windows (px):", __Settings_Px(88), $CFG_MIN_GAP, $CFG_MAX_GAP)
+    $g_idSetOuterGap = _Settings_CreateNumber("Gap to the screen edge (px):", __Settings_Px(122), $CFG_MIN_OUTERGAP, $CFG_MAX_OUTERGAP)
+    $g_idSetDebounce = _Settings_CreateNumber("Re-layout delay (ms):", __Settings_Px(156), $CFG_MIN_DEBOUNCE, $CFG_MAX_DEBOUNCE)
+    GUICtrlSetTip($g_idSetDebounce, "Quiet time before several window events are merged into one re-layout")
+    $g_idSetDebounceMax = _Settings_CreateNumber("Maximum re-layout delay (ms):", __Settings_Px(190), $CFG_MIN_DEBOUNCEMAX, $CFG_MAX_DEBOUNCEMAX)
+    GUICtrlSetTip($g_idSetDebounceMax, "Upper limit for the delay while events keep arriving")
+
+    $g_idSetRestoreOnExit = GUICtrlCreateCheckbox("Move tiled windows back to their original position on exit", _
+            $iLabelX, __Settings_Px(230), __Settings_Px(440), __Settings_Px(20))
+    $g_idSetDebug = GUICtrlCreateCheckbox("Debug logging (detailed messages)", $iLabelX, __Settings_Px(258), __Settings_Px(440), __Settings_Px(20))
+
+    GUICtrlCreateLabel("Log file:", $iLabelX, __Settings_Px(296), __Settings_Px(190), __Settings_Px(20))
+    $g_idSetLogFile = GUICtrlCreateInput("", $iFieldX, __Settings_Px(292), __Settings_Px(240), __Settings_Px(22))
+    GUICtrlCreateLabel("Relative to the program folder, e.g. TilingWM.log. Empty = no log file.", _
+            $iLabelX, __Settings_Px(322), __Settings_Px(440), __Settings_Px(20))
+EndFunc   ;==>_Settings_CreateGeneralTab
+
+; Label + number input with up/down control. Returns the input control ID.
+Func _Settings_CreateNumber($sLabel, $iY, $iMin, $iMax)
+    GUICtrlCreateLabel($sLabel, __Settings_Px(24), $iY + __Settings_Px(4), __Settings_Px(190), __Settings_Px(20))
+    Local $idInput = GUICtrlCreateInput("", __Settings_Px(220), $iY, __Settings_Px(90), __Settings_Px(22), $SET_ES_NUMBER)
+    Local $idUpDown = GUICtrlCreateUpdown($idInput)
+    GUICtrlSetLimit($idUpDown, $iMax, $iMin)
+    Return $idInput
+EndFunc   ;==>_Settings_CreateNumber
+
+Func _Settings_CreateHotkeysTab()
+    GUICtrlCreateTabItem("Hotkeys")
+    GUICtrlCreateLabel("Syntax: ^ = Ctrl, ! = Alt, + = Shift, # = Win, e.g. ^!{LEFT} or ^!f." & @CRLF & _
+            "Leave a field empty to disable the hotkey.", __Settings_Px(24), __Settings_Px(44), __Settings_Px(450), __Settings_Px(36))
+    Local $iHotkeyCount = UBound($g_aHotkeys)
+    ReDim $g_aSetHotkeyInputs[$iHotkeyCount]
+    Local $iY
+    For $i = 0 To UBound($g_aHotkeys) - 1
+        $iY = __Settings_Px(90 + $i * 34)
+        GUICtrlCreateLabel($g_aHotkeys[$i][2] & ":", __Settings_Px(24), $iY + __Settings_Px(4), __Settings_Px(220), __Settings_Px(20))
+        $g_aSetHotkeyInputs[$i] = GUICtrlCreateInput("", __Settings_Px(250), $iY, __Settings_Px(200), __Settings_Px(22))
+    Next
+EndFunc   ;==>_Settings_CreateHotkeysTab
+
+Func _Settings_CreateRulesTab()
+    GUICtrlCreateTabItem("Rules")
+    GUICtrlCreateLabel("Rules are checked from top to bottom, the first match wins. " & _
+            "Wildcards * and ? are allowed, case is ignored. Changes apply to open windows too.", _
+            __Settings_Px(24), __Settings_Px(40), __Settings_Px(450), __Settings_Px(32))
+
+    $g_idSetRuleList = GUICtrlCreateListView("Process|Class|Action", __Settings_Px(24), __Settings_Px(76), __Settings_Px(452), __Settings_Px(170))
+    GUICtrlSendMsg($g_idSetRuleList, 0x1036, 0, BitOR($SET_LVS_EX_GRIDLINES, $SET_LVS_EX_FULLROWSELECT)) ; LVM_SETEXTENDEDLISTVIEWSTYLE
+    GUICtrlSendMsg($g_idSetRuleList, 0x101E, 0, __Settings_Px(170)) ; LVM_SETCOLUMNWIDTH column 0
+    GUICtrlSendMsg($g_idSetRuleList, 0x101E, 1, __Settings_Px(190)) ; column 1
+    GUICtrlSendMsg($g_idSetRuleList, 0x101E, 2, __Settings_Px(70))  ; column 2
+
+    GUICtrlCreateLabel("Process:", __Settings_Px(24), __Settings_Px(260), __Settings_Px(60), __Settings_Px(20))
+    $g_idSetRuleProcess = GUICtrlCreateInput("", __Settings_Px(84), __Settings_Px(256), __Settings_Px(150), __Settings_Px(22))
+    GUICtrlSetTip($g_idSetRuleProcess, "Executable name, e.g. firefox.exe (empty = any)")
+    GUICtrlCreateLabel("Class:", __Settings_Px(246), __Settings_Px(260), __Settings_Px(44), __Settings_Px(20))
+    $g_idSetRuleClass = GUICtrlCreateInput("", __Settings_Px(290), __Settings_Px(256), __Settings_Px(186), __Settings_Px(22))
+    GUICtrlSetTip($g_idSetRuleClass, "Window class, e.g. MozillaWindowClass (empty = any)")
+
+    GUICtrlCreateLabel("Action:", __Settings_Px(24), __Settings_Px(292), __Settings_Px(60), __Settings_Px(20))
+    $g_idSetRuleAction = GUICtrlCreateCombo("", __Settings_Px(84), __Settings_Px(288), __Settings_Px(100), __Settings_Px(120), $SET_CBS_DROPDOWNLIST)
+    _Settings_SetComboItems($g_idSetRuleAction, $SET_RULE_ACTIONS, $RULE_ACTION_FLOAT)
+
+    Local $idAdd = GUICtrlCreateButton("Add", __Settings_Px(200), __Settings_Px(287), __Settings_Px(66), __Settings_Px(26))
+    GUICtrlSetOnEvent($idAdd, "_Settings_OnRuleAdd")
+    Local $idUpdate = GUICtrlCreateButton("Update", __Settings_Px(272), __Settings_Px(287), __Settings_Px(66), __Settings_Px(26))
+    GUICtrlSetOnEvent($idUpdate, "_Settings_OnRuleUpdate")
+    GUICtrlSetTip($idUpdate, "Replace the selected rule with the values above")
+    Local $idRemove = GUICtrlCreateButton("Remove", __Settings_Px(344), __Settings_Px(287), __Settings_Px(66), __Settings_Px(26))
+    GUICtrlSetOnEvent($idRemove, "_Settings_OnRuleRemove")
+
+    Local $idUp = GUICtrlCreateButton("Move up", __Settings_Px(24), __Settings_Px(326), __Settings_Px(80), __Settings_Px(26))
+    GUICtrlSetOnEvent($idUp, "_Settings_OnRuleUp")
+    Local $idDown = GUICtrlCreateButton("Move down", __Settings_Px(110), __Settings_Px(326), __Settings_Px(80), __Settings_Px(26))
+    GUICtrlSetOnEvent($idDown, "_Settings_OnRuleDown")
+EndFunc   ;==>_Settings_CreateRulesTab
+
+; =============================================================================
+; Filling the controls
+; =============================================================================
+
+; Copies the configuration currently in use into the controls.
+Func _Settings_LoadCurrentValues()
+    $g_sSetLayoutItems = ""
+    For $i = 0 To _Layout_Count() - 1
+        $g_sSetLayoutItems &= ($i > 0 ? "|" : "") & _Layout_GetName($i)
+    Next
+    Local $sCurrent = _Layout_GetName($g_iLayoutIndex)
+    If _Layout_Find($g_sLayoutName) >= 0 Then $sCurrent = $g_sLayoutName
+    _Settings_SetComboItems($g_idSetLayout, $g_sSetLayoutItems, $sCurrent)
+
+    _Settings_SetGeneral($g_iGap, $g_iOuterGap, $g_iDebounceMs, $g_iDebounceMaxMs, $g_bRestoreOnExit, $g_bDebug, $g_sLogFileSetting)
+    For $i = 0 To UBound($g_aHotkeys) - 1
+        GUICtrlSetData($g_aSetHotkeyInputs[$i], $g_aHotkeys[$i][1])
+    Next
+
+    ; Working copy of the rules.
+    $g_iSetRuleCount = 0
+    ReDim $g_aSetRules[_Settings_Max(1, $g_iRuleCount)][3]
+    For $i = 0 To $g_iRuleCount - 1
+        $g_aSetRules[$i][0] = $g_aRules[$i][0]
+        $g_aSetRules[$i][1] = $g_aRules[$i][1]
+        $g_aSetRules[$i][2] = $g_aRules[$i][2]
+    Next
+    $g_iSetRuleCount = $g_iRuleCount
+    _Settings_RefreshRuleList(-1)
+    _Settings_SetStatus("", $SET_INFO_COLOR)
+EndFunc   ;==>_Settings_LoadCurrentValues
+
+Func _Settings_SetGeneral($iGap, $iOuterGap, $iDebounce, $iDebounceMax, $bRestoreOnExit, $bDebug, $sLogFile)
+    GUICtrlSetData($g_idSetGap, $iGap)
+    GUICtrlSetData($g_idSetOuterGap, $iOuterGap)
+    GUICtrlSetData($g_idSetDebounce, $iDebounce)
+    GUICtrlSetData($g_idSetDebounceMax, $iDebounceMax)
+    GUICtrlSetState($g_idSetRestoreOnExit, ($bRestoreOnExit ? $GUI_CHECKED : $GUI_UNCHECKED))
+    GUICtrlSetState($g_idSetDebug, ($bDebug ? $GUI_CHECKED : $GUI_UNCHECKED))
+    GUICtrlSetData($g_idSetLogFile, $sLogFile)
+EndFunc   ;==>_Settings_SetGeneral
+
+; Rebuilds the rule list view from the working copy and selects $iSelect.
+Func _Settings_RefreshRuleList($iSelect)
+    For $i = 0 To UBound($g_aSetRuleItems) - 1
+        If $g_aSetRuleItems[$i] Then GUICtrlDelete($g_aSetRuleItems[$i])
+    Next
+    ReDim $g_aSetRuleItems[_Settings_Max(1, $g_iSetRuleCount)]
+    $g_aSetRuleItems[0] = 0
+    For $i = 0 To $g_iSetRuleCount - 1
+        $g_aSetRuleItems[$i] = GUICtrlCreateListViewItem($g_aSetRules[$i][0] & "|" & $g_aSetRules[$i][1] & "|" & $g_aSetRules[$i][2], $g_idSetRuleList)
+        GUICtrlSetOnEvent($g_aSetRuleItems[$i], "_Settings_OnRuleSelected")
+    Next
+    If $iSelect >= 0 And $iSelect < $g_iSetRuleCount Then GUICtrlSetState($g_aSetRuleItems[$iSelect], $GUI_FOCUS)
+EndFunc   ;==>_Settings_RefreshRuleList
+
+; Index of the selected rule or -1.
+Func _Settings_GetSelectedRule()
+    Return GUICtrlSendMsg($g_idSetRuleList, $SET_LVM_GETNEXTITEM, -1, $SET_LVNI_SELECTED)
+EndFunc   ;==>_Settings_GetSelectedRule
+
+; Replaces all items of a combo box and selects one. (GUICtrlSetData without
+; the leading "|" would ADD items instead of replacing them.)
+Func _Settings_SetComboItems($idCombo, $sItems, $sSelect)
+    GUICtrlSetData($idCombo, "|" & $sItems, $sSelect)
+EndFunc   ;==>_Settings_SetComboItems
+
+Func _Settings_SetStatus($sText, $iColor)
+    GUICtrlSetColor($g_idSetStatus, $iColor)
+    GUICtrlSetData($g_idSetStatus, $sText)
+EndFunc   ;==>_Settings_SetStatus
+
+; =============================================================================
+; Event handlers - rules
+; =============================================================================
+
+Func _Settings_OnRuleSelected()
+    Local $iIndex = _Settings_GetSelectedRule()
+    If $iIndex < 0 Or $iIndex >= $g_iSetRuleCount Then Return
+    GUICtrlSetData($g_idSetRuleProcess, $g_aSetRules[$iIndex][0])
+    GUICtrlSetData($g_idSetRuleClass, $g_aSetRules[$iIndex][1])
+    _Settings_SetComboItems($g_idSetRuleAction, $SET_RULE_ACTIONS, $g_aSetRules[$iIndex][2])
+EndFunc   ;==>_Settings_OnRuleSelected
+
+; Reads and validates the rule fields. Returns [process, class, action] or sets @error.
+Func _Settings_ReadRuleFields()
+    Local $aRule[3]
+    $aRule[0] = StringStripWS(GUICtrlRead($g_idSetRuleProcess), 3)
+    $aRule[1] = StringStripWS(GUICtrlRead($g_idSetRuleClass), 3)
+    $aRule[2] = GUICtrlRead($g_idSetRuleAction)
+    If $aRule[0] = "" And $aRule[1] = "" Then
+        _Settings_SetStatus("A rule needs a process name and/or a window class.", $SET_ERROR_COLOR)
+        Return SetError(1, 0, 0)
+    EndIf
+    If StringInStr($aRule[0] & $aRule[1], "|") Then
+        _Settings_SetStatus("The character | is not allowed in rules.", $SET_ERROR_COLOR)
+        Return SetError(2, 0, 0)
+    EndIf
+    Return $aRule
+EndFunc   ;==>_Settings_ReadRuleFields
+
+Func _Settings_OnRuleAdd()
+    Local $aRule = _Settings_ReadRuleFields()
+    If @error Then Return
+    If $g_iSetRuleCount >= UBound($g_aSetRules, 1) Then ReDim $g_aSetRules[$g_iSetRuleCount * 2][3]
+    For $j = 0 To 2
+        $g_aSetRules[$g_iSetRuleCount][$j] = $aRule[$j]
+    Next
+    $g_iSetRuleCount += 1
+    _Settings_RefreshRuleList($g_iSetRuleCount - 1)
+    _Settings_SetStatus("Rule added. Click Save to apply.", $SET_INFO_COLOR)
+EndFunc   ;==>_Settings_OnRuleAdd
+
+Func _Settings_OnRuleUpdate()
+    Local $iIndex = _Settings_GetSelectedRule()
+    If $iIndex < 0 Or $iIndex >= $g_iSetRuleCount Then
+        _Settings_SetStatus("Select a rule in the list first.", $SET_ERROR_COLOR)
+        Return
+    EndIf
+    Local $aRule = _Settings_ReadRuleFields()
+    If @error Then Return
+    For $j = 0 To 2
+        $g_aSetRules[$iIndex][$j] = $aRule[$j]
+    Next
+    _Settings_RefreshRuleList($iIndex)
+    _Settings_SetStatus("Rule updated. Click Save to apply.", $SET_INFO_COLOR)
+EndFunc   ;==>_Settings_OnRuleUpdate
+
+Func _Settings_OnRuleRemove()
+    Local $iIndex = _Settings_GetSelectedRule()
+    If $iIndex < 0 Or $iIndex >= $g_iSetRuleCount Then
+        _Settings_SetStatus("Select a rule in the list first.", $SET_ERROR_COLOR)
+        Return
+    EndIf
+    For $i = $iIndex To $g_iSetRuleCount - 2
+        For $j = 0 To 2
+            $g_aSetRules[$i][$j] = $g_aSetRules[$i + 1][$j]
+        Next
+    Next
+    $g_iSetRuleCount -= 1
+    _Settings_RefreshRuleList(_Settings_Min($iIndex, $g_iSetRuleCount - 1))
+    _Settings_SetStatus("Rule removed. Click Save to apply.", $SET_INFO_COLOR)
+EndFunc   ;==>_Settings_OnRuleRemove
+
+Func _Settings_OnRuleUp()
+    _Settings_MoveRule(-1)
+EndFunc   ;==>_Settings_OnRuleUp
+
+Func _Settings_OnRuleDown()
+    _Settings_MoveRule(1)
+EndFunc   ;==>_Settings_OnRuleDown
+
+Func _Settings_MoveRule($iDirection)
+    Local $iIndex = _Settings_GetSelectedRule()
+    Local $iTarget = $iIndex + $iDirection
+    If $iIndex < 0 Or $iTarget < 0 Or $iTarget >= $g_iSetRuleCount Then Return
+    Local $sTemp
+    For $j = 0 To 2
+        $sTemp = $g_aSetRules[$iIndex][$j]
+        $g_aSetRules[$iIndex][$j] = $g_aSetRules[$iTarget][$j]
+        $g_aSetRules[$iTarget][$j] = $sTemp
+    Next
+    _Settings_RefreshRuleList($iTarget)
+    _Settings_SetStatus("Rule order changed. Click Save to apply.", $SET_INFO_COLOR)
+EndFunc   ;==>_Settings_MoveRule
+
+; =============================================================================
+; Event handlers - buttons
+; =============================================================================
+
+Func _Settings_OnDefaults()
+    _Settings_SetComboItems($g_idSetLayout, $g_sSetLayoutItems, $CFG_DEFAULT_LAYOUT)
+    _Settings_SetGeneral($CFG_DEFAULT_GAP, $CFG_DEFAULT_OUTERGAP, $CFG_DEFAULT_DEBOUNCE, $CFG_DEFAULT_DEBOUNCEMAX, _
+            $CFG_DEFAULT_RESTOREONEXIT = 1, $CFG_DEFAULT_DEBUG = 1, $CFG_DEFAULT_LOGFILE)
+    For $i = 0 To UBound($CFG_HOTKEY_DEFAULTS) - 1
+        GUICtrlSetData($g_aSetHotkeyInputs[$i], $CFG_HOTKEY_DEFAULTS[$i][1])
+    Next
+    _Settings_SetStatus("Defaults loaded for General and Hotkeys (rules unchanged). Click Save to apply.", $SET_INFO_COLOR)
+EndFunc   ;==>_Settings_OnDefaults
+
+Func _Settings_OnOpenIni()
+    If Not FileExists($g_sConfigFile) Then _Config_WriteDefault($g_sConfigFile)
+    ShellExecute($g_sConfigFile)
+    _Settings_SetStatus("Changes made in the text editor are applied with 'Reload settings' in the tray menu.", $SET_INFO_COLOR)
+EndFunc   ;==>_Settings_OnOpenIni
+
+Func _Settings_OnCancel()
+    _Settings_Close()
+EndFunc   ;==>_Settings_OnCancel
+
+; -----------------------------------------------------------------------------
+; Validates all fields, writes the INI file and lets the main loop apply it.
+; -----------------------------------------------------------------------------
+Func _Settings_OnSave()
+    Local $sError = ""
+    $sError &= _Settings_CheckNumber($g_idSetGap, "Gap between windows", $CFG_MIN_GAP, $CFG_MAX_GAP)
+    $sError &= _Settings_CheckNumber($g_idSetOuterGap, "Gap to the screen edge", $CFG_MIN_OUTERGAP, $CFG_MAX_OUTERGAP)
+    $sError &= _Settings_CheckNumber($g_idSetDebounce, "Re-layout delay", $CFG_MIN_DEBOUNCE, $CFG_MAX_DEBOUNCE)
+    $sError &= _Settings_CheckNumber($g_idSetDebounceMax, "Maximum re-layout delay", $CFG_MIN_DEBOUNCEMAX, $CFG_MAX_DEBOUNCEMAX)
+
+    ; Hotkeys: no key combination may be used twice.
+    Local $iHotkeyCount = UBound($g_aHotkeys)
+    Local $aHotkeys[$iHotkeyCount][2], $oSeen = ObjCreate("Scripting.Dictionary")
+    $oSeen.CompareMode = 1
+    For $i = 0 To UBound($g_aHotkeys) - 1
+        $aHotkeys[$i][0] = $g_aHotkeys[$i][0]
+        $aHotkeys[$i][1] = StringStripWS(GUICtrlRead($g_aSetHotkeyInputs[$i]), 3)
+        If $aHotkeys[$i][1] = "" Then ContinueLoop
+        If $oSeen.Exists($aHotkeys[$i][1]) Then
+            $sError &= "Hotkey " & $aHotkeys[$i][1] & " is used twice. "
+        Else
+            $oSeen.Item($aHotkeys[$i][1]) = True
+        EndIf
+    Next
+
+    If $sError <> "" Then
+        _Settings_SetStatus($sError, $SET_ERROR_COLOR)
+        Return
+    EndIf
+
+    Local $oGeneral = ObjCreate("Scripting.Dictionary")
+    $oGeneral.Item("Layout") = GUICtrlRead($g_idSetLayout)
+    $oGeneral.Item("Gap") = Int(GUICtrlRead($g_idSetGap))
+    $oGeneral.Item("OuterGap") = Int(GUICtrlRead($g_idSetOuterGap))
+    $oGeneral.Item("DebounceMs") = Int(GUICtrlRead($g_idSetDebounce))
+    $oGeneral.Item("DebounceMaxMs") = Int(GUICtrlRead($g_idSetDebounceMax))
+    $oGeneral.Item("RestoreOnExit") = (BitAND(GUICtrlRead($g_idSetRestoreOnExit), $GUI_CHECKED) ? 1 : 0)
+    $oGeneral.Item("Debug") = (BitAND(GUICtrlRead($g_idSetDebug), $GUI_CHECKED) ? 1 : 0)
+    $oGeneral.Item("LogFile") = StringStripWS(GUICtrlRead($g_idSetLogFile), 3)
+
+    If Not _Config_Save($oGeneral, $aHotkeys, $g_aSetRules, $g_iSetRuleCount) Then
+        _Settings_SetStatus("Could not write " & $g_sConfigFile & " (file read-only?).", $SET_ERROR_COLOR)
+        Return
+    EndIf
+    _Queue_PushCommand(0, "ReloadConfig") ; applied by the main loop
+    _Settings_Close()
+EndFunc   ;==>_Settings_OnSave
+
+; Returns "" if the input holds a valid number, otherwise an error text.
+Func _Settings_CheckNumber($idInput, $sName, $iMin, $iMax)
+    If _Config_IsValidInt(GUICtrlRead($idInput), $iMin, $iMax) Then Return ""
+    Return $sName & " must be between " & $iMin & " and " & $iMax & ". "
+EndFunc   ;==>_Settings_CheckNumber
+
+; =============================================================================
+; Helpers
+; =============================================================================
+
+; Scales a coordinate from 96 DPI to the system DPI. TilingWM is DPI aware,
+; so Windows does not scale the window; fonts do follow the DPI, therefore
+; positions and sizes must be scaled as well.
+Func __Settings_Px($iValue)
+    Return Round($iValue * $g_fSettingsScale)
+EndFunc   ;==>_S
+
+Func _Settings_GetDpiScale()
+    Local $aRet = DllCall("user32.dll", "uint", "GetDpiForSystem")
+    If @error Or $aRet[0] = 0 Then Return 1.0
+    Return $aRet[0] / 96
+EndFunc   ;==>_Settings_GetDpiScale
+
+Func _Settings_Max($iA, $iB)
+    Return ($iA > $iB ? $iA : $iB)
+EndFunc   ;==>_Settings_Max
+
+Func _Settings_Min($iA, $iB)
+    Return ($iA < $iB ? $iA : $iB)
+EndFunc   ;==>_Settings_Min

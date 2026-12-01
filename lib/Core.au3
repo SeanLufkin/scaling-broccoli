@@ -519,6 +519,43 @@ Func _Core_ToggleFloat($hWnd)
     _Core_Relayout()
 EndFunc   ;==>_Core_ToggleFloat
 
+; -----------------------------------------------------------------------------
+; Re-evaluates the rules for all managed windows after the configuration was
+; reloaded. Windows the user toggled manually and windows that could not be
+; moved keep their state.
+; -----------------------------------------------------------------------------
+Func _Core_ReapplyRules()
+    Local $aKeys = _Model_Keys(), $hWnd, $sSource, $sAction
+    For $sKey In $aKeys
+        $hWnd = _Model_KeyToHwnd($sKey)
+        $sSource = _Model_Get($hWnd, "StateSource")
+        If $sSource = $SOURCE_MANUAL Or $sSource = $SOURCE_ERROR Then ContinueLoop
+        $sAction = _Rules_Match(_Model_Get($hWnd, "Process"), _Model_Get($hWnd, "Class"))
+
+        If $sAction = $RULE_ACTION_IGNORE Then
+            ; No longer managed: leave the window where it is.
+            _LogInfo("Rule change: no longer managing " & _Core_Describe($hWnd))
+            _Model_Remove($hWnd)
+        ElseIf $sAction = $RULE_ACTION_FLOAT Then
+            If _Model_IsTiled($hWnd) Then
+                _Model_SetState($hWnd, $STATE_FLOATING, $SOURCE_RULE)
+                _Apply_RestoreGeometry($hWnd, _Model_Get($hWnd, "OrigX"), _Model_Get($hWnd, "OrigY"), _
+                        _Model_Get($hWnd, "OrigW"), _Model_Get($hWnd, "OrigH"), _Model_Get($hWnd, "WasMaximized", False))
+                _LogInfo("Rule change: floating " & _Core_Describe($hWnd))
+            EndIf
+        ElseIf _Model_IsFloating($hWnd) Then
+            ; Floating only because of a rule that no longer applies.
+            If Not _Filter_IsCandidate($hWnd) Then ContinueLoop
+            _Model_SaveGeometry($hWnd)
+            _Model_SetState($hWnd, $STATE_TILED, ($sAction = $RULE_ACTION_TILE ? $SOURCE_RULE : $SOURCE_AUTO))
+            _Core_PrepareForTiling($hWnd)
+            _LogInfo("Rule change: tiling " & _Core_Describe($hWnd))
+        Else
+            _Model_Set($hWnd, "StateSource", ($sAction = $RULE_ACTION_TILE ? $SOURCE_RULE : $SOURCE_AUTO))
+        EndIf
+    Next
+EndFunc   ;==>_Core_ReapplyRules
+
 ; Moves all windows that are tiled back to their geometry from before tiling.
 Func _Core_RestoreAllWindows()
     Local $aKeys = _Model_Keys(), $hWnd

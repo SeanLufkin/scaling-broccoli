@@ -10,30 +10,48 @@
 ;               RestoreOnExit, Debug, LogFile
 ;   [Hotkeys]   <Action>=<AutoIt HotKeySet string>
 ;   [Rule.<n>]  Process, Class, Action (float | tile | ignore)
+;
+; The settings window (SettingsGui.au3) uses the same defaults and ranges and
+; writes the file through _Config_Save(); the main loop then applies it with
+; the ReloadConfig command.
 ; =============================================================================
 
 Global $g_sConfigFile = @ScriptDir & "\TilingWM.ini"
 
-; --- [General] ----------------------------------------------------------------
-Global $g_sLayoutName = "fibonacci"
-Global $g_iGap = 8
-Global $g_iOuterGap = 8
-Global $g_iDebounceMs = 120
-Global $g_iDebounceMaxMs = 500
+; --- Defaults and valid ranges ([General]) -------------------------------------
+Global Const $CFG_DEFAULT_LAYOUT = "fibonacci"
+Global Const $CFG_DEFAULT_GAP = 8, $CFG_MIN_GAP = 0, $CFG_MAX_GAP = 200
+Global Const $CFG_DEFAULT_OUTERGAP = 8, $CFG_MIN_OUTERGAP = 0, $CFG_MAX_OUTERGAP = 500
+Global Const $CFG_DEFAULT_DEBOUNCE = 120, $CFG_MIN_DEBOUNCE = 0, $CFG_MAX_DEBOUNCE = 5000
+Global Const $CFG_DEFAULT_DEBOUNCEMAX = 500, $CFG_MIN_DEBOUNCEMAX = 0, $CFG_MAX_DEBOUNCEMAX = 10000
+Global Const $CFG_DEFAULT_RESTOREONEXIT = 0
+Global Const $CFG_DEFAULT_DEBUG = 0
+Global Const $CFG_DEFAULT_LOGFILE = ""
+
+; --- Current values ([General]) --------------------------------------------------
+Global $g_sLayoutName = $CFG_DEFAULT_LAYOUT
+Global $g_iGap = $CFG_DEFAULT_GAP
+Global $g_iOuterGap = $CFG_DEFAULT_OUTERGAP
+Global $g_iDebounceMs = $CFG_DEFAULT_DEBOUNCE
+Global $g_iDebounceMaxMs = $CFG_DEFAULT_DEBOUNCEMAX
 Global $g_bRestoreOnExit = False
+Global $g_sLogFileSetting = ""   ; LogFile as written in the INI (before path resolution)
 
 ; --- [Hotkeys] ----------------------------------------------------------------
 ; [i][0] = action name (resolved to the function _Cmd_<Action>)
-; [i][1] = key combination, initialised with the default and overwritten by the INI.
+; [i][1] = default key combination
+; [i][2] = description (settings window)
 ; Modifiers: ^ = Ctrl, ! = Alt, + = Shift, # = Win
-Global $g_aHotkeys[7][2] = [ _
-        ["MoveLeft", "^!{LEFT}"], _
-        ["MoveRight", "^!{RIGHT}"], _
-        ["ToggleFloat", "^!f"], _
-        ["NextLayout", "^!{SPACE}"], _
-        ["Retile", "^!r"], _
-        ["DumpState", "^!d"], _
-        ["Quit", "^!q"]]
+Global Const $CFG_HOTKEY_DEFAULTS[7][3] = [ _
+        ["MoveLeft", "^!{LEFT}", "Move window left in the order"], _
+        ["MoveRight", "^!{RIGHT}", "Move window right in the order"], _
+        ["ToggleFloat", "^!f", "Toggle floating"], _
+        ["NextLayout", "^!{SPACE}", "Next layout"], _
+        ["Retile", "^!r", "Rescan and re-tile"], _
+        ["DumpState", "^!d", "Write state to the log"], _
+        ["Quit", "^!q", "Quit TilingWM"]]
+; Current hotkeys, same layout; column 1 is overwritten by the INI file.
+Global $g_aHotkeys = $CFG_HOTKEY_DEFAULTS
 
 ; -----------------------------------------------------------------------------
 ; Loads the whole configuration (creates the file with defaults if needed).
@@ -42,22 +60,23 @@ Func _Config_Load()
     If Not FileExists($g_sConfigFile) Then _Config_WriteDefault($g_sConfigFile)
 
     ; Logging first, so that the rest of the loading can be logged.
-    $g_bDebug = _Config_ReadInt("General", "Debug", 0, 0, 1) = 1
-    Local $sLogFile = StringStripWS(IniRead($g_sConfigFile, "General", "LogFile", ""), 3)
+    $g_bDebug = _Config_ReadInt("General", "Debug", $CFG_DEFAULT_DEBUG, 0, 1) = 1
+    $g_sLogFileSetting = StringStripWS(IniRead($g_sConfigFile, "General", "LogFile", $CFG_DEFAULT_LOGFILE), 3)
+    Local $sLogFile = $g_sLogFileSetting
     If $sLogFile <> "" And Not StringInStr($sLogFile, ":") And StringLeft($sLogFile, 2) <> "\\" Then
         $sLogFile = @ScriptDir & "\" & $sLogFile
     EndIf
     _Log_SetFile($sLogFile) ; also writes the messages logged so far
 
-    $g_sLayoutName = StringLower(StringStripWS(IniRead($g_sConfigFile, "General", "Layout", "fibonacci"), 3))
-    $g_iGap = _Config_ReadInt("General", "Gap", 8, 0, 200)
-    $g_iOuterGap = _Config_ReadInt("General", "OuterGap", 8, 0, 500)
-    $g_iDebounceMs = _Config_ReadInt("General", "DebounceMs", 120, 0, 5000)
-    $g_iDebounceMaxMs = _Config_ReadInt("General", "DebounceMaxMs", 500, 0, 10000)
-    $g_bRestoreOnExit = _Config_ReadInt("General", "RestoreOnExit", 0, 0, 1) = 1
+    $g_sLayoutName = StringLower(StringStripWS(IniRead($g_sConfigFile, "General", "Layout", $CFG_DEFAULT_LAYOUT), 3))
+    $g_iGap = _Config_ReadInt("General", "Gap", $CFG_DEFAULT_GAP, $CFG_MIN_GAP, $CFG_MAX_GAP)
+    $g_iOuterGap = _Config_ReadInt("General", "OuterGap", $CFG_DEFAULT_OUTERGAP, $CFG_MIN_OUTERGAP, $CFG_MAX_OUTERGAP)
+    $g_iDebounceMs = _Config_ReadInt("General", "DebounceMs", $CFG_DEFAULT_DEBOUNCE, $CFG_MIN_DEBOUNCE, $CFG_MAX_DEBOUNCE)
+    $g_iDebounceMaxMs = _Config_ReadInt("General", "DebounceMaxMs", $CFG_DEFAULT_DEBOUNCEMAX, $CFG_MIN_DEBOUNCEMAX, $CFG_MAX_DEBOUNCEMAX)
+    $g_bRestoreOnExit = _Config_ReadInt("General", "RestoreOnExit", $CFG_DEFAULT_RESTOREONEXIT, 0, 1) = 1
 
     For $i = 0 To UBound($g_aHotkeys) - 1
-        $g_aHotkeys[$i][1] = StringStripWS(IniRead($g_sConfigFile, "Hotkeys", $g_aHotkeys[$i][0], $g_aHotkeys[$i][1]), 3)
+        $g_aHotkeys[$i][1] = StringStripWS(IniRead($g_sConfigFile, "Hotkeys", $g_aHotkeys[$i][0], $CFG_HOTKEY_DEFAULTS[$i][1]), 3)
     Next
 
     _Config_LoadRules()
@@ -105,6 +124,56 @@ Func _Config_LoadRules()
 EndFunc   ;==>_Config_LoadRules
 
 ; -----------------------------------------------------------------------------
+; Checks a text value for an integer in [$iMin..$iMax] (used by the settings
+; window before saving). Returns True if valid.
+; -----------------------------------------------------------------------------
+Func _Config_IsValidInt($sValue, $iMin, $iMax)
+    $sValue = StringStripWS($sValue, 3)
+    If Not StringIsInt($sValue) Then Return False
+    Return Int($sValue) >= $iMin And Int($sValue) <= $iMax
+EndFunc   ;==>_Config_IsValidInt
+
+; -----------------------------------------------------------------------------
+; Writes settings to the INI file (values must be validated by the caller).
+;   $oGeneral   Scripting.Dictionary: key name in [General] -> value
+;   $aHotkeys   [n][2+] array: action name, key combination
+;   $aRules     [n][3] array: process, class, action; $iRuleCount valid rows
+; Existing comments in the file are kept. All [Rule.*] sections are replaced
+; by [Rule.1] .. [Rule.<n>] in the given order. Returns False on write errors.
+; -----------------------------------------------------------------------------
+Func _Config_Save($oGeneral, $aHotkeys, $aRules, $iRuleCount)
+    If Not FileExists($g_sConfigFile) Then _Config_WriteDefault($g_sConfigFile)
+    Local $bOk = True, $aKeys = $oGeneral.Keys()
+    For $sKey In $aKeys
+        If Not IniWrite($g_sConfigFile, "General", $sKey, $oGeneral.Item($sKey)) Then $bOk = False
+    Next
+    For $i = 0 To UBound($aHotkeys) - 1
+        If Not IniWrite($g_sConfigFile, "Hotkeys", $aHotkeys[$i][0], $aHotkeys[$i][1]) Then $bOk = False
+    Next
+
+    ; Replace all rule sections.
+    Local $aSections = IniReadSectionNames($g_sConfigFile)
+    If Not @error Then
+        For $i = 1 To $aSections[0]
+            If StringRegExp($aSections[$i], "(?i)^Rule\..+$") Then IniDelete($g_sConfigFile, $aSections[$i])
+        Next
+    EndIf
+    Local $sSection
+    For $i = 0 To $iRuleCount - 1
+        $sSection = "Rule." & ($i + 1)
+        If Not IniWrite($g_sConfigFile, $sSection, "Process", $aRules[$i][0]) Then $bOk = False
+        If Not IniWrite($g_sConfigFile, $sSection, "Class", $aRules[$i][1]) Then $bOk = False
+        If Not IniWrite($g_sConfigFile, $sSection, "Action", $aRules[$i][2]) Then $bOk = False
+    Next
+    If $bOk Then
+        _LogInfo("Settings saved to " & $g_sConfigFile)
+    Else
+        _LogError("Could not write all settings to " & $g_sConfigFile)
+    EndIf
+    Return $bOk
+EndFunc   ;==>_Config_Save
+
+; -----------------------------------------------------------------------------
 ; Writes a commented default configuration file.
 ; -----------------------------------------------------------------------------
 Func _Config_WriteDefault($sFile)
@@ -124,7 +193,8 @@ Func _Config_DefaultText()
     $s &= "; =============================================================================" & @CRLF
     $s &= "; TilingWM configuration" & @CRLF
     $s &= "; Lines starting with ; are comments. Missing values fall back to defaults." & @CRLF
-    $s &= "; Restart TilingWM after changing this file." & @CRLF
+    $s &= "; Easier: double click the TilingWM tray icon to open the settings window." & @CRLF
+    $s &= "; After editing this file by hand, use 'Reload settings' in the tray menu." & @CRLF
     $s &= "; =============================================================================" & @CRLF
     $s &= @CRLF
     $s &= "[General]" & @CRLF
@@ -148,8 +218,8 @@ Func _Config_DefaultText()
     $s &= "[Hotkeys]" & @CRLF
     $s &= "; AutoIt HotKeySet syntax: ^ = Ctrl, ! = Alt, + = Shift, # = Win, e.g. ^!{LEFT}" & @CRLF
     $s &= "; Leave a value empty to disable a hotkey." & @CRLF
-    For $i = 0 To UBound($g_aHotkeys) - 1
-        $s &= $g_aHotkeys[$i][0] & "=" & $g_aHotkeys[$i][1] & @CRLF
+    For $i = 0 To UBound($CFG_HOTKEY_DEFAULTS) - 1
+        $s &= $CFG_HOTKEY_DEFAULTS[$i][0] & "=" & $CFG_HOTKEY_DEFAULTS[$i][1] & @CRLF
     Next
     $s &= @CRLF
     $s &= "; -----------------------------------------------------------------------------" & @CRLF

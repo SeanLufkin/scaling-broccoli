@@ -17,6 +17,9 @@
 
 Opt("MustDeclareVars", 1)
 Opt("TrayAutoPause", 0)
+Opt("TrayMenuMode", 3)     ; own tray menu only (no default Pause/Exit items)
+Opt("TrayOnEventMode", 1)  ; tray handlers are called as events
+Opt("GUIOnEventMode", 1)   ; settings window runs in event mode (non-modal)
 
 #include <Misc.au3>
 #include "lib\Log.au3"
@@ -31,6 +34,8 @@ Opt("TrayAutoPause", 0)
 #include "lib\Core.au3"
 #include "lib\Commands.au3"
 #include "lib\Hooks.au3"
+#include "lib\SettingsGui.au3"
+#include "lib\Tray.au3"
 
 Global Const $APP_NAME = "TilingWM"
 Global Const $APP_VERSION = "0.1.0"
@@ -62,11 +67,12 @@ Func _Main()
 
     If Not _Hooks_Init() Then _Main_Fatal("Could not install the window hooks. See the log for details.")
     _Commands_RegisterHotkeys()
+    _Tray_Init()
 
     ; Capture the current state once, then react to events only.
     _Core_FullRescan()
     _Core_Relayout()
-    _LogInfo("Running. Press the Quit hotkey or use the tray icon to exit.")
+    _LogInfo("Running. Double click the tray icon for settings; quit with the Quit hotkey or the tray menu.")
 
     While $g_bRunning
         _Core_ProcessEvents()
@@ -79,6 +85,7 @@ EndFunc   ;==>_Main
 ; Unhooks everything. Registered with OnAutoItExitRegister.
 Func _Main_Shutdown()
     _LogInfo("Shutting down.")
+    _Settings_Close()
     _Commands_UnregisterHotkeys()
     _Hooks_Shutdown()
     If $g_bRestoreOnExit And IsObj($g_oWindows) Then
