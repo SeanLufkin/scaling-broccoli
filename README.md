@@ -96,7 +96,8 @@ the screen behind it. As soon as you restore it, it returns to its tile.
 The active window gets a coloured frame (default: blue `#3B82F6`, 4 pixels),
 so you can see at a glance which window has the focus.
 
-- The frame is drawn **around** the window, in the gap between tiles. Keep
+- The frame is drawn **around** the window, in the gap between tiles, with
+  rounded corners that match Windows 11 windows (square on Windows 10). Keep
   `BorderWidth` less than or equal to `Gap`, otherwise it overlaps the
   neighbouring window (it is click-through, though). It follows the window
   while you drag it and disappears while the window is minimized or

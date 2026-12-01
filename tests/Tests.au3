@@ -202,11 +202,12 @@ Func _Test_Colors()
     Local $iRef = _Apply_RgbToColorRef(0x112233)
     _Assert($iRef = 0x332211, "RGB to COLORREF swaps red and blue (got 0x" & Hex($iRef, 6) & ")")
 
-    ; Frame bars around a 100x50 window at 10,20 with width 4.
-    Local $aFrame[4] = [10, 20, 100, 50]
-    Local $aBars = _Border_CalcBars($aFrame, 4)
-    _AssertRect($aBars, 0, 6, 16, 108, 4, "border: top bar")
-    _AssertRect($aBars, 1, 6, 70, 108, 4, "border: bottom bar")
-    _AssertRect($aBars, 2, 6, 20, 4, 50, "border: left bar")
-    _AssertRect($aBars, 3, 110, 20, 4, 50, "border: right bar")
+    ; Frame window around a 100x50 window at 10,20 with width 4.
+    Local $aWindow[4] = [10, 20, 100, 50]
+    Local $aFrame = _Border_CalcFrame($aWindow, 4, 8)
+    _Assert($aFrame[0] = 6 And $aFrame[1] = 16 And $aFrame[2] = 108 And $aFrame[3] = 58, _
+            "border: frame window surrounds the window (got " & $aFrame[0] & "," & $aFrame[1] & " " & $aFrame[2] & "x" & $aFrame[3] & ")")
+    _Assert($aFrame[4] = 24 And $aFrame[5] = 16, "border: corner diameters follow the window radius (got " & $aFrame[4] & "/" & $aFrame[5] & ")")
+    $aFrame = _Border_CalcFrame($aWindow, 4, 0)
+    _Assert($aFrame[4] = 0 And $aFrame[5] = 0, "border: square corners without radius")
 EndFunc   ;==>_Test_Colors
