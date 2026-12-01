@@ -17,6 +17,7 @@ Opt("MustDeclareVars", 1)
 #include "..\lib\Config.au3"
 
 Global $g_iPassed = 0, $g_iFailed = 0
+Global $g_sFailures = ""   ; names of failed tests, shown in the message box
 
 _Layout_RegisterBuiltins()
 _Test_Fibonacci()
@@ -29,7 +30,7 @@ _Test_Config()
 
 Global $sSummary = $g_iPassed & " passed, " & $g_iFailed & " failed"
 ConsoleWrite($sSummary & @CRLF)
-MsgBox(($g_iFailed = 0 ? 64 : 16), "TilingWM tests", $sSummary)
+MsgBox(($g_iFailed = 0 ? 64 : 16), "TilingWM tests", $sSummary & ($g_iFailed = 0 ? "" : @CRLF & @CRLF & "Failed:" & @CRLF & $g_sFailures))
 Exit ($g_iFailed = 0 ? 0 : 1)
 
 Func _Assert($bCondition, $sName)
@@ -38,6 +39,7 @@ Func _Assert($bCondition, $sName)
     Else
         $g_iFailed += 1
         ConsoleWrite("FAIL: " & $sName & @CRLF)
+        $g_sFailures &= "- " & $sName & @CRLF
     EndIf
 EndFunc   ;==>_Assert
 
@@ -117,9 +119,16 @@ Func _Test_Filter()
     _Assert(_Filter_IsShellClass("Shell_TrayWnd"), "taskbar is a shell window")
     _Assert(Not _Filter_IsShellClass("Notepad"), "notepad is not a shell window")
     _Assert(_Filter_IsShellClass("Ghost"), "DWM ghost window of a hung app is excluded")
-    _Assert(_Model_KeyToHwnd(_Model_Key(HWnd(0x2E0094))) = HWnd(0x2E0094), "window key round trip")
-    _Assert(Dec(StringTrimLeft(String(HWnd(0x2E0094)), 2), 2) = 0x2E0094, "handle to number")
-    _Assert(Dec(StringTrimLeft(String(HWnd(0)), 2), 2) = 0, "null handle to number")
+    ; Handle conversions. The names contain the actual values, so a failure
+    ; shows what AutoIt returned.
+    Local $hTest = HWnd(0x2E0094)
+    Local $sKey = _Model_Key($hTest)
+    _Assert(_Model_Key(_Model_KeyToHwnd($sKey)) = $sKey, "window key round trip (key=" & $sKey & _
+            ", back=" & _Model_Key(_Model_KeyToHwnd($sKey)) & ")")
+    Local $iNumber = Dec(StringTrimLeft(String($hTest), 2), 2)
+    _Assert($iNumber = 0x2E0094, "handle to number (string=" & String($hTest) & ", number=" & $iNumber & ")")
+    Local $iNull = Dec(StringTrimLeft(String(HWnd(0)), 2), 2)
+    _Assert($iNull = 0, "null handle to number (string=" & String(HWnd(0)) & ", number=" & $iNull & ")")
 EndFunc   ;==>_Test_Filter
 
 Func _Test_Queue()
