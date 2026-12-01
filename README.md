@@ -30,8 +30,9 @@ preview.
 5. Quit with `Ctrl+Alt+Q` or via the AutoIt tray icon → *Exit*.
 
 Windows of elevated programs (started "as administrator") cannot be moved by a
-non-elevated process. TilingWM logs a warning and leaves them floating. Run
-TilingWM itself as administrator if you want to tile those windows too.
+non-elevated process. TilingWM logs a warning and leaves them floating
+(`Ctrl+Alt+R` tries again). Run TilingWM itself as administrator if you want
+to tile those windows too.
 
 ## Default hotkeys
 
@@ -41,7 +42,7 @@ TilingWM itself as administrator if you want to tile those windows too.
 | `Ctrl+Alt+Right`     | `MoveRight`   | Swap the active window with its next neighbour in the order     |
 | `Ctrl+Alt+F`         | `ToggleFloat` | Toggle the active window between tiled and floating             |
 | `Ctrl+Alt+Space`     | `NextLayout`  | Switch to the next registered layout                            |
-| `Ctrl+Alt+R`         | `Retile`      | Rescan all windows and re-apply the layout                      |
+| `Ctrl+Alt+R`         | `Retile`      | Rescan all windows, retry unmovable ones, re-apply the layout   |
 | `Ctrl+Alt+D`         | `DumpState`   | Write the internal state to the log (debugging)                 |
 | `Ctrl+Alt+Q`         | `Quit`        | Exit TilingWM (all hooks are removed cleanly)                   |
 
@@ -58,6 +59,17 @@ a hotkey.
 - While a window is being dragged, the layout never moves it.
 - **Resizing** a tiled window with the mouse snaps it back to its tile
   (version 1 has no resizable splits).
+
+## Floating windows
+
+`Ctrl+Alt+F` takes the active window out of the tiling. It returns to the
+position, size and maximized state it had before TilingWM tiled it. Pressing
+`Ctrl+Alt+F` again tiles it again (appended at the end of the order); this
+also works for windows that are floating because of a `float` rule.
+
+Windows that are minimized, hidden (e.g. minimized to the tray) or moved to
+another virtual desktop keep their place in the order. They get no tile while
+they are away and return to the same place when they come back.
 
 ## Configuration (`TilingWM.ini`)
 
@@ -156,10 +168,13 @@ The three layers only communicate through plain data:
    and returns a 2D array of rectangles. It knows nothing about windows.
 3. **Apply** moves the n-th window of the order to the n-th rectangle.
 
-Event flow: hook callbacks and hotkeys only push events into a queue. The main
-loop drains the queue, updates the model, and triggers a **debounced**
-re-layout, so a burst of events (e.g. an application opening several windows)
-results in a single layout pass. This also avoids reentrancy problems.
+Event flow: hook callbacks only push window events into an event queue, and
+hotkeys only push commands into a separate command queue. The main loop drains
+both queues, updates the model, and triggers a **debounced** re-layout, so a
+burst of events (e.g. an application opening several windows) results in a
+single layout pass. This also avoids reentrancy problems. The queues are
+guarded against being interrupted by another handler; if an event is ever
+dropped, the main loop recovers with a full rescan of all windows.
 
 Windows 11 draws invisible resize borders around windows. `Apply.au3` measures
 them by comparing `GetWindowRect` with `DWMWA_EXTENDED_FRAME_BOUNDS` and

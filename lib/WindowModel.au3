@@ -15,12 +15,13 @@
 ; Record fields:
 ;   Identity : Key, Process, Class, Title (title only for display/debugging)
 ;   Status   : State ("tiled"/"floating"), StateSource ("auto"/"manual"/"rule"/"error")
-;   Geometry : OrigX, OrigY, OrigW, OrigH, WasMaximized, WasMinimized
-;              (outer window rectangle before tiling; used to restore floating windows)
+;   Geometry : OrigX, OrigY, OrigW, OrigH, HasOrig, WasMaximized
+;              (normal/restored rectangle from GetWindowPlacement before tiling,
+;              plus the maximized state; used to restore floating windows)
 ;   Mapping  : Monitor, Workspace (always 0 in version 1)
 ;   Runtime  : Dragging, DragStartW, DragStartH
 ;
-; This file contains no Win32 calls except reading the current geometry in
+; This file contains no Win32 calls except reading the current placement in
 ; _Model_SaveGeometry() and IsWindow in _Model_PruneDead().
 ; =============================================================================
 
@@ -100,7 +101,6 @@ Func _Model_Add($hWnd, $sProcess, $sClass, $sTitle)
     $oRec.Item("OrigH") = 0
     $oRec.Item("HasOrig") = False
     $oRec.Item("WasMaximized") = False
-    $oRec.Item("WasMinimized") = False
     ; Assignment (multi monitor / workspaces are planned, always 0 in v1)
     $oRec.Item("Monitor") = 0
     $oRec.Item("Workspace") = 0
@@ -164,11 +164,13 @@ Func _Model_SetState($hWnd, $sState, $sSource)
 EndFunc   ;==>_Model_SetState
 
 ; -----------------------------------------------------------------------------
-; Remembers the current outer rectangle and maximized state of a window so it
-; can be restored when it becomes floating again.
+; Remembers the normal (restored) rectangle and the maximized state of a window
+; so it can be restored when it becomes floating again. GetWindowPlacement is
+; used instead of GetWindowRect so that a window that is maximized right now
+; keeps its real normal size, not the maximized bounds.
 ; -----------------------------------------------------------------------------
 Func _Model_SaveGeometry($hWnd)
-    Local $aRect = _W32_GetWindowRect($hWnd)
+    Local $aRect = _W32_GetNormalPosition($hWnd)
     If @error Then Return False
     _Model_Set($hWnd, "OrigX", $aRect[0])
     _Model_Set($hWnd, "OrigY", $aRect[1])
@@ -176,7 +178,6 @@ Func _Model_SaveGeometry($hWnd)
     _Model_Set($hWnd, "OrigH", $aRect[3])
     _Model_Set($hWnd, "HasOrig", True)
     _Model_Set($hWnd, "WasMaximized", _W32_IsZoomed($hWnd))
-    _Model_Set($hWnd, "WasMinimized", _W32_IsIconic($hWnd))
     Return True
 EndFunc   ;==>_Model_SaveGeometry
 

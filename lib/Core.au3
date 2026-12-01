@@ -4,7 +4,7 @@
 ; Orchestration: connects detection (Filter/Model), layout calculation
 ; (Layouts) and applying (Apply). Runs exclusively in the main loop.
 ;
-;   _Core_ProcessEvents()  drains the event queue and updates the model
+;   _Core_ProcessEvents()  drains the event and command queues, updates the model
 ;   _Core_RequestLayout()  marks a re-layout as pending (debounced)
 ;   _Core_IsLayoutDue()    True when the debounce time has elapsed
 ;   _Core_Relayout()       computes and applies the current layout
@@ -24,7 +24,9 @@ Global $g_hPendingLast = 0       ; timer of the latest event
 Global $g_aLastTiles[1][5]
 Global $g_iLastTileCount = 0
 
-Global $g_hDragWnd = 0           ; window currently dragged by the user (or 0)
+; Window currently dragged by the user (or 0). A record's "Dragging" flag only
+; counts while it matches this handle; see _Core_IsBeingDragged().
+Global $g_hDragWnd = 0
 
 ; =============================================================================
 ; Layout selection
@@ -36,15 +38,20 @@ Func _Core_SelectLayout($sName)
         _LogWarn("Unknown layout '" & $sName & "'. Available: " & _Layout_ListNames() & ". Using '" & _Layout_GetName(0) & "'.")
         $iIndex = 0
     EndIf
-    $g_iLayoutIndex = $iIndex
-    _LogInfo("Active layout: " & _Layout_GetName($g_iLayoutIndex))
+    _Core_SetLayoutIndex($iIndex)
 EndFunc   ;==>_Core_SelectLayout
 
 Func _Core_NextLayout()
     If _Layout_Count() = 0 Then Return
-    $g_iLayoutIndex = Mod($g_iLayoutIndex + 1, _Layout_Count())
-    _LogInfo("Switched layout to: " & _Layout_GetName($g_iLayoutIndex))
+    _Core_SetLayoutIndex(Mod($g_iLayoutIndex + 1, _Layout_Count()))
 EndFunc   ;==>_Core_NextLayout
+
+; Single place that changes the active layout (keeps log and tray tooltip in sync).
+Func _Core_SetLayoutIndex($iIndex)
+    $g_iLayoutIndex = $iIndex
+    TraySetToolTip("TilingWM - " & _Layout_GetName($g_iLayoutIndex))
+    _LogInfo("Active layout: " & _Layout_GetName($g_iLayoutIndex))
+EndFunc   ;==>_Core_SetLayoutIndex
 
 ; =============================================================================
 ; Debounce
@@ -71,29 +78,45 @@ EndFunc   ;==>_Core_IsLayoutDue
 ; =============================================================================
 
 Func _Core_ProcessEvents()
-    Local $iType, $hWnd, $sData
-    While _Queue_Pop($iType, $hWnd, $sData)
-        _Core_HandleEvent($iType, $hWnd, $sData)
+    Local $iType, $hWnd, $sAction, $iDropped
+    While _Queue_Pop($iType, $hWnd)
+        _Core_HandleEvent($iType, $hWnd)
     WEnd
-    If _Queue_TakeOverflow() Then
-        _LogWarn("Event queue overflow, performing a full rescan.")
+    $iDropped = _Queue_TakeDropped()
+    If $iDropped > 0 Then
+        ; Lost window events are recovered by looking at the real state again.
+        _LogWarn($iDropped & " window event(s) were dropped (queue full or busy), performing a full rescan.")
         _Core_FullRescan()
         _Core_RequestLayout()
     EndIf
+
+    While _Queue_PopCommand($hWnd, $sAction)
+        _LogDebug("Command " & $sAction & " " & String($hWnd))
+        _Commands_Execute($sAction, $hWnd)
+    WEnd
+    $iDropped = _Queue_TakeDroppedCommands()
+    If $iDropped > 0 Then _LogWarn($iDropped & " hotkey press(es) were dropped, please press again.")
 EndFunc   ;==>_Core_ProcessEvents
 
-Func _Core_HandleEvent($iType, $hWnd, $sData)
-    If $iType <> $EVT_WINDOW_REDRAW Then _LogDebug("Event " & _Queue_EventName($iType) & " " & String($hWnd) & " " & $sData)
+Func _Core_HandleEvent($iType, $hWnd)
+    If $iType <> $EVT_WINDOW_REDRAW Then _LogDebug("Event " & _Queue_EventName($iType) & " " & String($hWnd))
 
     Switch $iType
-        Case $EVT_COMMAND
-            _Commands_Execute($sData, $hWnd)
-
         Case $EVT_WINDOW_DESTROYED
-            If $g_hDragWnd <> 0 And _Model_Key($g_hDragWnd) = _Model_Key($hWnd) Then $g_hDragWnd = 0
-            If _Model_Has($hWnd) Then
-                _LogInfo("Window gone: " & _Core_Describe($hWnd))
-                _Model_Remove($hWnd)
+            ; The shell sends this when a window is destroyed AND when it is only
+            ; hidden (e.g. minimized to the tray). Hidden windows stay in the
+            ; model with their place in the order and their saved geometry;
+            ; _Filter_IsPresent() keeps them out of the layout until they are
+            ; shown again.
+            If Not _W32_IsWindow($hWnd) Then
+                If _Core_IsDragWindow($hWnd) Then $g_hDragWnd = 0
+                If _Model_Has($hWnd) Then
+                    _LogInfo("Window gone: " & _Core_Describe($hWnd))
+                    _Model_Remove($hWnd)
+                    _Core_RequestLayout()
+                EndIf
+            ElseIf _Model_IsTiled($hWnd) Then
+                _LogDebug("Window hidden: " & _Core_Describe($hWnd))
                 _Core_RequestLayout()
             EndIf
 
@@ -134,15 +157,17 @@ Func _Core_TryManage($hWnd)
         Return False
     EndIf
 
+    ; Decide before the record exists: for unknown windows _IsTileable()
+    ; applies the rules (a "float" rule makes it floating).
+    Local $bTile = _IsTileable($hWnd)
     Local $sProcess = _W32_GetProcessName($hWnd)
     Local $sClass = _W32_GetClassName($hWnd)
     _Model_Add($hWnd, $sProcess, $sClass, WinGetTitle($hWnd))
     _Model_SaveGeometry($hWnd)
 
-    Local $sAction = _Rules_Match($sProcess, $sClass)
-    If $sAction = $RULE_ACTION_FLOAT Then
+    If Not $bTile Then
         _Model_SetState($hWnd, $STATE_FLOATING, $SOURCE_RULE)
-    ElseIf $sAction = $RULE_ACTION_TILE Then
+    ElseIf _Rules_Match($sProcess, $sClass) = $RULE_ACTION_TILE Then
         _Model_SetState($hWnd, $STATE_TILED, $SOURCE_RULE)
     Else
         _Model_SetState($hWnd, $STATE_TILED, $SOURCE_AUTO)
@@ -157,6 +182,7 @@ EndFunc   ;==>_Core_TryManage
 ; -----------------------------------------------------------------------------
 Func _Core_FullRescan()
     _Model_PruneDead()
+    _Core_ResetStaleDrag()
     Local $aList = WinList()
     Local $iAdded = 0
     For $i = 1 To $aList[0][0]
@@ -167,9 +193,25 @@ EndFunc   ;==>_Core_FullRescan
 
 ; Takes a window out of the tiling because it cannot be moved.
 Func _Core_MarkUnmovable($hWnd)
-    _LogWarn("Cannot move " & _Core_Describe($hWnd) & " (elevated process?). It is now floating.")
+    _LogWarn("Could not move " & _Core_Describe($hWnd) & _
+            " (elevated process, or the window refuses the position). It is now floating; Retile tries again.")
     _Model_SetState($hWnd, $STATE_FLOATING, $SOURCE_ERROR)
 EndFunc   ;==>_Core_MarkUnmovable
+
+; Puts windows that were floated because they could not be moved back into the
+; tiling (used by the Retile command). Returns the number of windows.
+Func _Core_RetryUnmovable()
+    Local $aKeys = _Model_Keys(), $hWnd, $iCount = 0
+    For $sKey In $aKeys
+        $hWnd = _Model_KeyToHwnd($sKey)
+        If _Model_IsFloating($hWnd) And _Model_Get($hWnd, "StateSource") = $SOURCE_ERROR Then
+            _Model_SetState($hWnd, $STATE_TILED, $SOURCE_AUTO)
+            $iCount += 1
+        EndIf
+    Next
+    If $iCount > 0 Then _LogInfo("Retrying " & $iCount & " window(s) that could not be moved before.")
+    Return $iCount
+EndFunc   ;==>_Core_RetryUnmovable
 
 ; =============================================================================
 ; Layout pass
@@ -206,7 +248,7 @@ Func _Core_Relayout()
     If @error Then
         _LogError("Layout '" & _Layout_GetName($g_iLayoutIndex) & "' failed (error " & @error & ").")
         If $g_iLayoutIndex = 0 Then Return
-        $g_iLayoutIndex = 0
+        _Core_SetLayoutIndex(0)
         $aRects = _Layout_Compute($g_iLayoutIndex, $aArea, $iCount, $g_iGap, $g_iOuterGap)
         If @error Then Return
     EndIf
@@ -220,7 +262,7 @@ Func _Core_Relayout()
             $g_aLastTiles[$i][$j + 1] = $aRects[$i][$j]
             $aRect[$j] = $aRects[$i][$j]
         Next
-        If _Model_Get($aWindows[$i], "Dragging", False) Then ContinueLoop
+        If _Core_IsBeingDragged($aWindows[$i]) Then ContinueLoop
         If Not _Apply_MoveWindow($aWindows[$i], $aRect) Then
             _Core_MarkUnmovable($aWindows[$i])
             $bRetry = True
@@ -246,8 +288,52 @@ EndFunc   ;==>_Core_HitTestTile
 ; Drag & drop
 ; =============================================================================
 
+; True if $hWnd is the window of the drag currently in progress.
+Func _Core_IsDragWindow($hWnd)
+    Return IsHWnd($g_hDragWnd) And _Model_Key($g_hDragWnd) = _Model_Key($hWnd)
+EndFunc   ;==>_Core_IsDragWindow
+
+; -----------------------------------------------------------------------------
+; True if the layout must leave this window alone because the user drags it.
+; A "Dragging" flag that does not belong to the current drag is stale (its
+; MOVESIZEEND event was lost) and is cleared here, so a window can never be
+; excluded from the layout forever.
+; -----------------------------------------------------------------------------
+Func _Core_IsBeingDragged($hWnd)
+    If Not _Model_Get($hWnd, "Dragging", False) Then Return False
+    If _Core_IsDragWindow($hWnd) Then Return True
+    _LogDebug("Clearing stale drag flag: " & _Core_Describe($hWnd))
+    _Model_Set($hWnd, "Dragging", False)
+    Return False
+EndFunc   ;==>_Core_IsBeingDragged
+
+; Ends the current drag without swapping (its end event never arrived).
+Func _Core_CancelDrag()
+    If IsHWnd($g_hDragWnd) Then
+        _LogDebug("Cancelling drag of " & _Core_Describe($g_hDragWnd))
+        _Model_Set($g_hDragWnd, "Dragging", False)
+    EndIf
+    $g_hDragWnd = 0
+EndFunc   ;==>_Core_CancelDrag
+
+; -----------------------------------------------------------------------------
+; Used by the full rescan (Retile command, dropped events): if a drag is
+; recorded but the mouse button is no longer held, its end event was lost.
+; Also clears every other leftover "Dragging" flag.
+; -----------------------------------------------------------------------------
+Func _Core_ResetStaleDrag()
+    If IsHWnd($g_hDragWnd) And Not _W32_IsLeftMouseButtonDown() Then _Core_CancelDrag()
+    Local $aKeys = _Model_Keys(), $hWnd
+    For $sKey In $aKeys
+        $hWnd = _Model_KeyToHwnd($sKey)
+        _Core_IsBeingDragged($hWnd) ; clears the flag unless it is the active drag
+    Next
+EndFunc   ;==>_Core_ResetStaleDrag
+
 Func _Core_OnDragStart($hWnd)
     If Not _Model_IsTiled($hWnd) Then Return
+    ; Only one drag can be in progress; a leftover one is stale.
+    If IsHWnd($g_hDragWnd) And Not _Core_IsDragWindow($hWnd) Then _Core_CancelDrag()
     Local $aRect = _W32_GetWindowRect($hWnd)
     If IsArray($aRect) Then
         _Model_Set($hWnd, "DragStartW", $aRect[2])
@@ -265,7 +351,7 @@ EndFunc   ;==>_Core_OnDragStart
 ; back after an invalid drop or a resize is not a special case.
 ; -----------------------------------------------------------------------------
 Func _Core_OnDragEnd($hWnd)
-    $g_hDragWnd = 0
+    If _Core_IsDragWindow($hWnd) Then $g_hDragWnd = 0
     If Not _Model_IsTiled($hWnd) Then Return
     Local $bWasDragging = _Model_Get($hWnd, "Dragging", False)
     _Model_Set($hWnd, "Dragging", False)
@@ -321,11 +407,16 @@ EndFunc   ;==>_Core_MoveInOrder
 Func _Core_ToggleFloat($hWnd)
     If Not IsHWnd($hWnd) Then Return
     If Not _Model_Has($hWnd) Then
-        If _Core_TryManage($hWnd) Then
-            _Core_Relayout()
-        Else
+        ; Not managed yet: an unmanaged window is effectively floating, so the
+        ; toggle means "tile it". Add it first; if a float rule made it
+        ; floating, the explicit user action overrides the rule.
+        If Not _Core_TryManage($hWnd) Then
             _LogInfo("Active window cannot be managed: " & _Filter_Check($hWnd))
+            Return
         EndIf
+        If _Model_IsFloating($hWnd) Then _Model_SetState($hWnd, $STATE_TILED, $SOURCE_MANUAL)
+        _LogInfo("Tiled: " & _Core_Describe($hWnd))
+        _Core_Relayout()
         Return
     EndIf
 

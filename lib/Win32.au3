@@ -22,7 +22,8 @@ Global Const $W32_WS_EX_TOOLWINDOW = 0x00000080
 Global Const $W32_WS_EX_NOACTIVATE = 0x08000000
 
 ; --- ShowWindow commands --------------------------------------------------------
-Global Const $W32_SW_MAXIMIZE = 3
+Global Const $W32_SW_MAXIMIZE = 3          ; = SW_SHOWMAXIMIZED
+Global Const $W32_SW_SHOWNOACTIVATE = 4
 Global Const $W32_SW_RESTORE = 9
 
 ; --- SetWindowPos flags ---------------------------------------------------------
@@ -41,6 +42,9 @@ Global Const $W32_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 Global Const $W32_DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
 Global Const $W32_tagRECT = "long Left;long Top;long Right;long Bottom"
 Global Const $W32_tagPOINT = "long X;long Y"
+Global Const $W32_tagWINDOWPLACEMENT = "uint Length;uint Flags;uint ShowCmd;long MinX;long MinY;long MaxX;long MaxY;" & _
+        "long Left;long Top;long Right;long Bottom"
+Global Const $W32_VK_LBUTTON = 0x01
 
 ; =============================================================================
 ; Internal helpers
@@ -173,6 +177,49 @@ Func _W32_ShowWindow($hWnd, $iCmd)
     Return $aRet[0] <> 0
 EndFunc   ;==>_W32_ShowWindow
 
+; Reads the window placement. Returns the structure or sets @error.
+Func __W32_GetPlacement($hWnd)
+    Local $tPlacement = DllStructCreate($W32_tagWINDOWPLACEMENT)
+    DllStructSetData($tPlacement, "Length", DllStructGetSize($tPlacement))
+    Local $aRet = DllCall("user32.dll", "bool", "GetWindowPlacement", "hwnd", $hWnd, "struct*", $tPlacement)
+    If @error Or Not $aRet[0] Then Return SetError(1, 0, 0)
+    Return $tPlacement
+EndFunc   ;==>__W32_GetPlacement
+
+; -----------------------------------------------------------------------------
+; "Normal" (restored) rectangle of a window as [x, y, w, h], also for windows
+; that are currently maximized or minimized. The values are in workspace
+; coordinates and are meant to be given back to _W32_SetNormalPosition().
+; -----------------------------------------------------------------------------
+Func _W32_GetNormalPosition($hWnd)
+    Local $tPlacement = __W32_GetPlacement($hWnd)
+    If @error Then Return SetError(1, 0, 0)
+    Local $aRect[4]
+    $aRect[0] = DllStructGetData($tPlacement, "Left")
+    $aRect[1] = DllStructGetData($tPlacement, "Top")
+    $aRect[2] = DllStructGetData($tPlacement, "Right") - $aRect[0]
+    $aRect[3] = DllStructGetData($tPlacement, "Bottom") - $aRect[1]
+    Return $aRect
+EndFunc   ;==>_W32_GetNormalPosition
+
+; -----------------------------------------------------------------------------
+; Sets the normal rectangle (from _W32_GetNormalPosition) and the show state
+; (e.g. $W32_SW_SHOWNOACTIVATE or $W32_SW_MAXIMIZE) in one step.
+; -----------------------------------------------------------------------------
+Func _W32_SetNormalPosition($hWnd, $iX, $iY, $iW, $iH, $iShowCmd)
+    Local $tPlacement = __W32_GetPlacement($hWnd)
+    If @error Then Return False
+    DllStructSetData($tPlacement, "Flags", 0)
+    DllStructSetData($tPlacement, "ShowCmd", $iShowCmd)
+    DllStructSetData($tPlacement, "Left", $iX)
+    DllStructSetData($tPlacement, "Top", $iY)
+    DllStructSetData($tPlacement, "Right", $iX + $iW)
+    DllStructSetData($tPlacement, "Bottom", $iY + $iH)
+    Local $aRet = DllCall("user32.dll", "bool", "SetWindowPlacement", "hwnd", $hWnd, "struct*", $tPlacement)
+    If @error Then Return False
+    Return $aRet[0] <> 0
+EndFunc   ;==>_W32_SetNormalPosition
+
 ; Work area of the primary monitor (screen without taskbar) as [x, y, w, h].
 Func _W32_GetPrimaryWorkArea()
     Local $tRect = DllStructCreate($W32_tagRECT)
@@ -195,19 +242,42 @@ Func _W32_GetCursorPos()
     Return $aPos
 EndFunc   ;==>_W32_GetCursorPos
 
+; True while the left mouse button is physically held down.
+Func _W32_IsLeftMouseButtonDown()
+    Local $aRet = DllCall("user32.dll", "short", "GetAsyncKeyState", "int", $W32_VK_LBUTTON)
+    If @error Then Return False
+    Return BitAND($aRet[0], 0x8000) <> 0
+EndFunc   ;==>_W32_IsLeftMouseButtonDown
+
 Func _W32_GetForegroundWindow()
     Local $aRet = DllCall("user32.dll", "hwnd", "GetForegroundWindow")
     If @error Then Return 0
     Return $aRet[0]
 EndFunc   ;==>_W32_GetForegroundWindow
 
+; -----------------------------------------------------------------------------
 ; Makes the process per-monitor DPI aware so that all coordinates are physical
 ; pixels. Must be called before any window is created.
+; Returns True if the process ends up DPI aware (also when the awareness was
+; already set by the executable's manifest, in which case the Set* calls fail).
+; -----------------------------------------------------------------------------
 Func _W32_EnableDpiAwareness()
     Local $aRet = DllCall("user32.dll", "bool", "SetProcessDpiAwarenessContext", _
             "int_ptr", $W32_DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
     If Not @error And $aRet[0] Then Return True
+    If _W32_GetDpiAwareness() > 0 Then Return True
     ; Fallback for older systems: system DPI awareness.
     $aRet = DllCall("user32.dll", "bool", "SetProcessDPIAware")
-    Return Not @error And $aRet[0] <> 0
+    If Not @error And $aRet[0] Then Return True
+    Return _W32_GetDpiAwareness() > 0
 EndFunc   ;==>_W32_EnableDpiAwareness
+
+; Current DPI awareness of this thread: 0 = unaware, 1 = system aware,
+; 2 = per-monitor aware, -1 = unknown (API not available).
+Func _W32_GetDpiAwareness()
+    Local $aContext = DllCall("user32.dll", "handle", "GetThreadDpiAwarenessContext")
+    If @error Then Return -1
+    Local $aRet = DllCall("user32.dll", "int", "GetAwarenessFromDpiAwarenessContext", "handle", $aContext[0])
+    If @error Then Return -1
+    Return $aRet[0]
+EndFunc   ;==>_W32_GetDpiAwareness

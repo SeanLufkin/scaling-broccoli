@@ -10,6 +10,7 @@ Opt("MustDeclareVars", 1)
 
 #include "..\lib\Log.au3"
 #include "..\lib\Win32.au3"
+#include "..\lib\EventQueue.au3"
 #include "..\lib\WindowModel.au3"
 #include "..\lib\Filter.au3"
 #include "..\lib\Layouts.au3"
@@ -22,6 +23,7 @@ _Test_Gaps()
 _Test_Registry()
 _Test_Rules()
 _Test_Filter()
+_Test_Queue()
 
 Global $sSummary = $g_iPassed & " passed, " & $g_iFailed & " failed"
 ConsoleWrite($sSummary & @CRLF)
@@ -113,3 +115,32 @@ Func _Test_Filter()
     _Assert(_Filter_IsShellClass("Shell_TrayWnd"), "taskbar is a shell window")
     _Assert(Not _Filter_IsShellClass("Notepad"), "notepad is not a shell window")
 EndFunc   ;==>_Test_Filter
+
+Func _Test_Queue()
+    Local $iType, $hWnd, $sAction
+    _Assert(Not _Queue_Pop($iType, $hWnd), "event queue starts empty")
+    _Queue_Push($EVT_WINDOW_CREATED, HWnd(0x1234))
+    _Queue_Push($EVT_WINDOW_DESTROYED, HWnd(0x5678))
+    _Assert(_Queue_Pop($iType, $hWnd) And $iType = $EVT_WINDOW_CREATED And $hWnd = HWnd(0x1234), "FIFO order 1")
+    _Assert(_Queue_Pop($iType, $hWnd) And $iType = $EVT_WINDOW_DESTROYED, "FIFO order 2")
+
+    ; Simulate a push that interrupts another push.
+    $g_bQueueBusy = True
+    _Assert(Not _Queue_Push($EVT_WINDOW_CREATED, HWnd(0x1)), "reentrant push is rejected")
+    $g_bQueueBusy = False
+    _Assert(Not _Queue_Pop($iType, $hWnd), "rejected push left no half-written entry")
+    _Assert(_Queue_TakeDropped() = 1, "dropped event is counted")
+    _Assert(_Queue_TakeDropped() = 0, "dropped counter is reset")
+
+    ; Fill the queue completely.
+    For $i = 1 To $QUEUE_SIZE
+        _Queue_Push($EVT_WINDOW_REDRAW, HWnd($i))
+    Next
+    _Assert(_Queue_TakeDropped() = 1, "full queue drops exactly one event")
+    While _Queue_Pop($iType, $hWnd)
+    WEnd
+
+    _Assert(_Queue_PushCommand(HWnd(0x42), "Quit"), "command push")
+    _Assert(_Queue_PopCommand($hWnd, $sAction) And $sAction = "Quit", "command pop")
+    _Assert(Not _Queue_PopCommand($hWnd, $sAction), "command queue empty again")
+EndFunc   ;==>_Test_Queue

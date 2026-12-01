@@ -4,7 +4,7 @@
 ; Hotkeys and user commands.
 ;
 ; Every hotkey from [Hotkeys] maps to an action name. The hotkey handler only
-; enqueues an $EVT_COMMAND event with the action name and the active window;
+; enqueues the action name and the active window in the command queue;
 ; the main loop then calls the function "_Cmd_<Action>" via Call(). Adding a
 ; new command therefore means: add a _Cmd_ function and a default hotkey in
 ; $g_aHotkeys (Config.au3) - no dispatcher changes.
@@ -51,7 +51,7 @@ EndFunc   ;==>_Commands_UnregisterHotkeys
 ; Hotkey handler: enqueue only, the work is done in the main loop.
 Func _Commands_OnHotkey()
     If Not IsObj($g_oHotkeyMap) Or Not $g_oHotkeyMap.Exists(@HotKeyPressed) Then Return
-    _Queue_Push($EVT_COMMAND, _W32_GetForegroundWindow(), $g_oHotkeyMap.Item(@HotKeyPressed))
+    _Queue_PushCommand(_W32_GetForegroundWindow(), $g_oHotkeyMap.Item(@HotKeyPressed))
 EndFunc   ;==>_Commands_OnHotkey
 
 ; Executes a command by name (called from the main loop).
@@ -80,13 +80,13 @@ EndFunc   ;==>_Cmd_ToggleFloat
 Func _Cmd_NextLayout($hWnd)
     #forceref $hWnd
     _Core_NextLayout()
-    TraySetToolTip("TilingWM - " & _Layout_GetName($g_iLayoutIndex))
     _Core_Relayout()
 EndFunc   ;==>_Cmd_NextLayout
 
 Func _Cmd_Retile($hWnd)
     #forceref $hWnd
     _LogInfo("Manual retile requested.")
+    _Core_RetryUnmovable()
     _Core_FullRescan()
     _Core_Relayout()
 EndFunc   ;==>_Cmd_Retile

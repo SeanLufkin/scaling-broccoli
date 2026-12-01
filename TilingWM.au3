@@ -44,11 +44,13 @@ Func _Main()
     EndIf
 
     ; Physical pixel coordinates everywhere - must happen before any GUI exists.
-    _W32_EnableDpiAwareness()
+    Local $bDpiAware = _W32_EnableDpiAwareness()
 
     _Config_Load()
     _LogInfo($APP_NAME & " " & $APP_VERSION & " starting (" & (@AutoItX64 ? "64" : "32") & "-bit AutoIt " & @AutoItVersion & ").")
     If Not @AutoItX64 Then _LogWarn("Running as 32-bit process; 64-bit AutoIt is recommended.")
+    If Not $bDpiAware Then _LogWarn("Could not enable DPI awareness. " & _
+            "With display scaling other than 100% tiles may be misplaced.")
 
     ; From here on every exit path (Quit hotkey, tray menu, errors) cleans up.
     OnAutoItExitRegister("_Main_Shutdown")
@@ -60,7 +62,6 @@ Func _Main()
 
     If Not _Hooks_Init() Then _Main_Fatal("Could not install the window hooks. See the log for details.")
     _Commands_RegisterHotkeys()
-    TraySetToolTip($APP_NAME & " - " & _Layout_GetName($g_iLayoutIndex))
 
     ; Capture the current state once, then react to events only.
     _Core_FullRescan()

@@ -75,9 +75,11 @@ Func _Apply_MoveWindow($hWnd, $aRect)
         Return False
     EndIf
 
-    ; SetWindowPos can "succeed" without effect (UIPI). If the position had to
-    ; change but did not, treat the window as unmovable. Only the position is
-    ; checked because windows may legitimately enforce a minimum size.
+    ; SetWindowPos can "succeed" without effect (UIPI blocks elevated windows,
+    ; and some programs veto position changes). If the position had to change
+    ; but did not, report failure. Only the position is checked because
+    ; windows may legitimately enforce a minimum size. The caller floats such
+    ; windows; the Retile command gives them another try.
     If IsArray($aBefore) And ($aBefore[0] <> $aTarget[0] Or $aBefore[1] <> $aTarget[1]) Then
         Local $aAfter = _W32_GetWindowRect($hWnd)
         If IsArray($aAfter) And $aAfter[0] = $aBefore[0] And $aAfter[1] = $aBefore[1] Then Return False
@@ -86,14 +88,14 @@ Func _Apply_MoveWindow($hWnd, $aRect)
 EndFunc   ;==>_Apply_MoveWindow
 
 ; -----------------------------------------------------------------------------
-; Moves a window back to a stored outer rectangle (no frame compensation, the
-; stored values already come from GetWindowRect) and optionally maximizes it.
+; Restores a window to a normal rectangle saved by _Model_SaveGeometry()
+; (GetWindowPlacement coordinates) and maximizes it again if it was maximized.
+; SetWindowPlacement sets the normal rectangle and the show state in one step,
+; so a re-maximized window still un-maximizes to its original size.
 ; -----------------------------------------------------------------------------
 Func _Apply_RestoreGeometry($hWnd, $iX, $iY, $iW, $iH, $bMaximize)
     If Not _W32_IsWindow($hWnd) Then Return False
+    If _W32_IsHungAppWindow($hWnd) Then Return False
     If $iW <= 0 Or $iH <= 0 Then Return False
-    If _W32_IsZoomed($hWnd) Then _W32_ShowWindow($hWnd, $W32_SW_RESTORE)
-    Local $bOk = _W32_SetWindowPos($hWnd, $iX, $iY, $iW, $iH, $W32_SWP_MOVE_FLAGS)
-    If $bMaximize Then _W32_ShowWindow($hWnd, $W32_SW_MAXIMIZE)
-    Return $bOk
+    Return _W32_SetNormalPosition($hWnd, $iX, $iY, $iW, $iH, ($bMaximize ? $W32_SW_MAXIMIZE : $W32_SW_SHOWNOACTIVATE))
 EndFunc   ;==>_Apply_RestoreGeometry
