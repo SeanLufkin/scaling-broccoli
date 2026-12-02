@@ -430,7 +430,10 @@ Func _Core_TryManage($hWnd)
         _Model_SetState($hWnd, $STATE_TILED, $SOURCE_AUTO)
     EndIf
     _LogInfo("Managing " & _Core_Describe($hWnd) & " as " & _Model_Get($hWnd, "State"))
-    If _Model_IsTiled($hWnd) Then _Core_PrepareForTiling($hWnd)
+    If _Model_IsTiled($hWnd) Then
+        _Core_PrepareForTiling($hWnd)
+        _Core_FollowPreselection($hWnd)
+    EndIf
     _Core_InitWindowBorder($hWnd)
     Return True
 EndFunc   ;==>_Core_TryManage
@@ -484,6 +487,10 @@ EndFunc   ;==>_Core_OnLocationChanged
 ; -----------------------------------------------------------------------------
 Func _Core_FollowMonitorChange($hWnd)
     If _Core_IsBeingDragged($hWnd) Then Return
+    ; A window that TilingWM has not placed yet is still being opened by its
+    ; application; its monitor was decided when it was taken over (it may
+    ; belong to a preselection on another monitor).
+    If _Model_Get($hWnd, "PlacedOn") = "" Then Return
     Local $aFrame = _W32_GetExtendedFrameBounds($hWnd)
     If @error Then $aFrame = _W32_GetWindowRect($hWnd)
     If Not IsArray($aFrame) Then Return
@@ -777,6 +784,23 @@ Func _Core_ManualInsertTarget($hWnd, $aTree, $sLastInserted, ByRef $sSide)
     If _Tree_FindLeaf($aTree, $g_sPrevFocusKey) >= 0 Then Return $g_sPrevFocusKey
     Return ""
 EndFunc   ;==>_Core_ManualInsertTarget
+
+; -----------------------------------------------------------------------------
+; A new tiled window goes to the monitor of the preselected window, wherever
+; its application opened it, so the preselection applies to it.
+; -----------------------------------------------------------------------------
+Func _Core_FollowPreselection($hWnd)
+    If $g_sPreselKey = "" Or Not _Core_IsManual() Then Return
+    Local $hPresel = _Model_KeyToHwnd($g_sPreselKey)
+    If Not _Model_IsTiled($hPresel) Then Return
+    Local $sMonitor = _Model_Get($hPresel, "Monitor"), $sOld = _Model_Get($hWnd, "Monitor")
+    If $sMonitor = "" Or $sMonitor = $sOld Or _WorkArea_IndexOfId($sMonitor) < 0 Then Return
+    _Model_Set($hWnd, "Monitor", $sMonitor)
+    _LogInfo("New window opened on " & $sOld & ", moved to the preselection on " & $sMonitor & ": " & _Core_Describe($hWnd))
+    ; Applications often adapt their size to another scaling with a delay.
+    $g_bRecheckPending = True
+    $g_hRecheckTimer = TimerInit()
+EndFunc   ;==>_Core_FollowPreselection
 
 ; Remembers the last two active tiled windows (see $g_sFocusKey).
 Func _Core_TrackFocus()
