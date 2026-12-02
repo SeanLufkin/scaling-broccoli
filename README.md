@@ -54,6 +54,10 @@ you want to tile those windows too.
 | `Ctrl+Alt+Shift+,`   | `DecMasters`  | Fewer windows in the main area                                  |
 | `Ctrl+Alt+Shift+.`   | `IncMasters`  | More windows in the main area                                   |
 | `Ctrl+Alt+Backspace` | `ResetLayout` | Reset the split of the current layout to the defaults           |
+| `Ctrl+Alt+H`         | `PreselectRight` | `manual` layout: the next window goes to the right of the active one |
+| `Ctrl+Alt+V`         | `PreselectDown`  | `manual` layout: the next window goes below the active one     |
+| `Ctrl+Alt+Esc`       | `CancelPreselect`| `manual` layout: cancel the preselection                       |
+| `Ctrl+Alt+T`         | `ToggleSplit` | `manual` layout: turn the split next to the active window (side by side / on top of each other) |
 | `Ctrl+Alt+R`         | `Retile`      | Rescan all windows, retry unmovable ones, re-apply the layout   |
 | `Ctrl+Alt+D`         | `DumpState`   | Write the internal state to the log (debugging)                 |
 | `Ctrl+Alt+Shift+Q`   | `Quit`        | Exit TilingWM (all hooks are removed cleanly)                   |
@@ -99,6 +103,7 @@ warning to the log); choose a different combination in the settings window.
 | `rows` | All windows on top of each other, equal heights | - |
 | `grid` | All windows in an even grid | - |
 | `monocle` | Every window covers the whole area; the active one is in front | - |
+| `manual` | You decide where each new window goes (binary split tree, see below) | every split (mouse and hotkeys) |
 
 Switch layouts with `Ctrl+Alt+L` / `Ctrl+Alt+Shift+L`; the layout at startup
 is chosen in the settings window (*Layout* tab).
@@ -115,6 +120,38 @@ is chosen in the settings window (*Layout* tab).
   1-10. Every layout keeps its own split on every monitor while TilingWM
   runs; the hotkeys change the split on the monitor of the active window.
   After a restart the defaults (`MasterRatio`, `MasterCount`) apply.
+
+### Manual layout
+
+In the `manual` layout (modelled on bspwm) every new window **splits an
+existing window** into two halves, and you decide which window and in which
+direction:
+
+1. Activate the window that should be split.
+2. Press `Ctrl+Alt+H` (new window to the right) or `Ctrl+Alt+V` (new window
+   below). The window gets an orange frame, and the half where the new window
+   will appear is shown in orange (the *preselection*).
+3. Open the new window: it takes that half.
+
+Pressing the same hotkey again or `Ctrl+Alt+Esc` cancels the preselection.
+Without a preselection the active window is split along its longer side: a
+window wider than high (or square) to the right, a higher one downwards
+(windows that are open when TilingWM starts are arranged the same way, each
+one splitting the previous one).
+
+- `Ctrl+Alt+T` turns the split next to the active window: side by side
+  becomes on top of each other and vice versa.
+- `Ctrl+Alt+,` / `Ctrl+Alt+.` make the active window smaller / larger within
+  its split (10-90 %); resizing with the mouse moves the split at that border.
+  `Ctrl+Alt+Backspace` sets all splits back to 50 %.
+- Closing or floating a window, or moving it to another monitor, gives its
+  space to its neighbour in the split. A minimized, hidden or maximized window
+  keeps its place and gets it back when it is shown again.
+- The focus and move hotkeys work as in the other layouts; moving swaps two
+  windows. A window moved to another monitor with the move hotkeys splits the
+  window next to the edge it comes from.
+- Every monitor has its own arrangement. It is kept while TilingWM runs, also
+  when switching to another layout and back, but not across restarts.
 
 ## Mouse
 
@@ -328,6 +365,7 @@ lib/
   Filter.au3          tileability filter + rules                 (detection)
   Hooks.au3           shell hook + WinEvent hooks                (detection)
   Layouts.au3         layout registry + pure layout functions    (layout)
+  LayoutManual.au3    split tree of the manual layout (pure)     (layout)
   WorkArea.au3        monitors and their work areas             (layout input)
   Apply.au3           moving windows, Windows 11 frame correction (apply)
   Border.au3          coloured frame around the active window      (apply)

@@ -37,9 +37,12 @@
 ; $aParams[$LAYOUT_P_MASTERS] number of windows in the master area (>= 1)
 ; $aParams[$LAYOUT_P_SPLITS]  array with the ratios of the Fibonacci splits
 ;                             1 .. $LAYOUT_MAX_SPLITS - 1 (index = split number)
+; $aParams[$LAYOUT_P_TREE]    tree of the manual layout (LayoutManual.au3)
 Global Const $LAYOUT_P_RATIO = 0
 Global Const $LAYOUT_P_MASTERS = 1
 Global Const $LAYOUT_P_SPLITS = 2
+Global Const $LAYOUT_P_TREE = 3
+Global Const $LAYOUT_P_COUNT = 4
 Global Const $LAYOUT_MAX_SPLITS = 64
 Global Const $LAYOUT_MIN_RATIO = 0.1
 Global Const $LAYOUT_MAX_RATIO = 0.9
@@ -64,6 +67,7 @@ Func _Layout_RegisterBuiltins()
     _Layout_Register("rows", "_Layout_Rows")
     _Layout_Register("grid", "_Layout_Grid")
     _Layout_Register("monocle", "_Layout_Monocle")
+    _Layout_Register("manual", "_Layout_Manual", "_LayoutResize_Manual") ; LayoutManual.au3
 EndFunc   ;==>_Layout_RegisterBuiltins
 
 ; =============================================================================
@@ -116,16 +120,18 @@ EndFunc   ;==>_Layout_ListNames
 ; Parameters
 ; =============================================================================
 
-; Default parameters: master ratio, master count, all Fibonacci splits 0.5.
+; Default parameters: master ratio, master count, all Fibonacci splits 0.5,
+; empty tree for the manual layout.
 Func _Layout_DefaultParams($fRatio, $iMasters)
     Local $aSplits[$LAYOUT_MAX_SPLITS]
     For $i = 0 To $LAYOUT_MAX_SPLITS - 1
         $aSplits[$i] = 0.5
     Next
-    Local $aParams[3]
+    Local $aParams[$LAYOUT_P_COUNT]
     $aParams[$LAYOUT_P_RATIO] = _Layout_ClampRatio($fRatio)
     $aParams[$LAYOUT_P_MASTERS] = _Layout_ClampMasters($iMasters)
     $aParams[$LAYOUT_P_SPLITS] = $aSplits
+    $aParams[$LAYOUT_P_TREE] = _Tree_New()
     Return $aParams
 EndFunc   ;==>_Layout_DefaultParams
 
@@ -192,7 +198,7 @@ Func _Layout_ResizeParams($iLayout, $aWorkArea, $iCount, $iGap, $iOuterGap, $aPa
     Local $aNew = _Layout_RemoveGaps($aNewRect, $aArea, $iGap)
     Local $aResult = Call($g_aLayouts[$iLayout][2], $aArea, $iCount, $aParams, $iIndex, $aOld, $aNew)
     If @error = 0xDEAD And @extended = 0xBEEF Then Return SetError(2, 0, $aParams)
-    If Not IsArray($aResult) Or UBound($aResult) <> 3 Then Return SetError(2, 0, $aParams)
+    If Not IsArray($aResult) Or UBound($aResult) <> $LAYOUT_P_COUNT Then Return SetError(2, 0, $aParams)
     Return $aResult
 EndFunc   ;==>_Layout_ResizeParams
 

@@ -148,6 +148,26 @@ Func _Cmd_ResetLayout($hWnd)
     _Core_ResetLayoutParams($hWnd)
 EndFunc   ;==>_Cmd_ResetLayout
 
+; Manual layout (issue #7)
+Func _Cmd_PreselectRight($hWnd)
+    _Core_Preselect($hWnd, "right")
+EndFunc   ;==>_Cmd_PreselectRight
+
+Func _Cmd_PreselectDown($hWnd)
+    _Core_Preselect($hWnd, "down")
+EndFunc   ;==>_Cmd_PreselectDown
+
+Func _Cmd_CancelPreselect($hWnd)
+    #forceref $hWnd
+    If $g_sPreselKey = "" Then Return
+    _Core_ClearPreselect()
+    _LogInfo("Preselection cancelled.")
+EndFunc   ;==>_Cmd_CancelPreselect
+
+Func _Cmd_ToggleSplit($hWnd)
+    _Core_ToggleSplit($hWnd)
+EndFunc   ;==>_Cmd_ToggleSplit
+
 Func _Cmd_Retile($hWnd)
     #forceref $hWnd
     _LogInfo("Manual retile requested.")

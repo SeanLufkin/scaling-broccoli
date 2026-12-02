@@ -1,7 +1,8 @@
 #AutoIt3Wrapper_UseX64=y
 ; =============================================================================
 ; Tests.au3 - unit tests for the side-effect free parts of TilingWM:
-; layout calculation, gap handling, rule matching and monitor helpers.
+; layout calculation, gap handling, rule matching, monitor helpers and the
+; tree of the manual layout.
 ; Run it like the main script; the results are written to the console and
 ; shown in a message box. No windows are moved.
 ; =============================================================================
@@ -14,6 +15,7 @@ Opt("MustDeclareVars", 1)
 #include "..\lib\WindowModel.au3"
 #include "..\lib\Filter.au3"
 #include "..\lib\Layouts.au3"
+#include "..\lib\LayoutManual.au3"
 #include "..\lib\WorkArea.au3"
 #include "..\lib\Config.au3"
 #include "..\lib\Apply.au3"
@@ -36,6 +38,7 @@ _Test_Neighbors()
 _Test_NewLayouts()
 _Test_LayoutResize()
 _Test_Monitors()
+_Test_Manual()
 
 Global $sSummary = $g_iPassed & " passed, " & $g_iFailed & " failed"
 ConsoleWrite($sSummary & @CRLF)
@@ -455,3 +458,152 @@ Func _Test_Monitors()
     $g_aOrder = $aSaved
     $g_iOrderCount = $iSavedCount
 EndFunc   ;==>_Test_Monitors
+
+; Leaves of a tree as text, e.g. "A,B,C".
+Func _TreeText($aTree)
+    Local $aKeys = _Tree_Leaves($aTree), $iCount = @extended, $s = ""
+    For $i = 0 To $iCount - 1
+        $s &= ($i > 0 ? "," : "") & $aKeys[$i]
+    Next
+    Return $s
+EndFunc   ;==>_TreeText
+
+Func _ManualParams($aTree)
+    Local $aParams = $g_aTestParams
+    $aParams[$LAYOUT_P_TREE] = $aTree
+    Return $aParams
+EndFunc   ;==>_ManualParams
+
+; Manual layout (issue #7): binary split tree, area 0,0 1000x800, no gaps.
+Func _Test_Manual()
+    Local $aArea[4] = [0, 0, 1000, 800], $a, $s
+    Local $t = _Tree_New()
+    _Assert(_TreeText($t) = "", "manual: new tree is empty")
+    _Assert(_Tree_Insert($t, "A", "", "right"), "manual: first window becomes the root")
+    _Assert(Not _Tree_Insert($t, "A", "", "right"), "manual: a window cannot be inserted twice")
+    $a = _Layout_Manual($aArea, 1, _ManualParams($t))
+    _AssertRect($a, 0, 0, 0, 1000, 800, "manual: one window gets the whole area")
+
+    _Tree_Insert($t, "B", "A", "right")
+    _Tree_Insert($t, "C", "B", "down")
+    $s = _TreeText($t)
+    _Assert($s = "A,B,C", "manual: leaves in tree order A,B,C (got " & $s & ")")
+    $a = _Layout_Manual($aArea, 3, _ManualParams($t))
+    _AssertRect($a, 0, 0, 0, 500, 800, "manual: A left half")
+    _AssertRect($a, 1, 500, 0, 500, 400, "manual: B right top")
+    _AssertRect($a, 2, 500, 400, 500, 400, "manual: C right bottom")
+
+    ; Left / up: the new window becomes the first child.
+    Local $t2 = $t
+    _Tree_Insert($t2, "D", "A", "left")
+    $s = _TreeText($t2)
+    _Assert($s = "D,A,B,C", "manual: insert left of A -> D,A,B,C (got " & $s & ")")
+    $a = _Layout_Manual($aArea, 4, _ManualParams($t2))
+    _AssertRect($a, 0, 0, 0, 250, 800, "manual: D left of A")
+    _AssertRect($a, 1, 250, 0, 250, 800, "manual: A right of D")
+    Local $iRows = UBound($t2)
+    _Tree_Remove($t2, "A")
+    $s = _TreeText($t2)
+    _Assert($s = "D,B,C", "manual: remove A -> D,B,C (got " & $s & ")")
+    $a = _Layout_Manual($aArea, 3, _ManualParams($t2))
+    _AssertRect($a, 0, 0, 0, 500, 800, "manual: D takes over the space of A")
+    _Tree_Insert($t2, "E", "D", "up")
+    _Assert(UBound($t2) = $iRows, "manual: free rows are reused (rows " & UBound($t2) & ", expected " & $iRows & ")")
+    $s = _TreeText($t2)
+    _Assert($s = "E,D,B,C", "manual: insert above D -> E,D,B,C (got " & $s & ")")
+    $a = _Layout_Manual($aArea, 4, _ManualParams($t2))
+    _AssertRect($a, 0, 0, 0, 500, 400, "manual: E above D")
+
+    ; Unknown target: the last window is split.
+    $t2 = $t
+    _Tree_Insert($t2, "F", "gone", "right")
+    $s = _TreeText($t2)
+    _Assert($s = "A,B,C,F", "manual: unknown target splits the last window (got " & $s & ")")
+
+    ; Removing until empty.
+    $t2 = $t
+    _Tree_Remove($t2, "B")
+    $a = _Layout_Manual($aArea, 2, _ManualParams($t2))
+    _AssertRect($a, 1, 500, 0, 500, 800, "manual: C takes over the space of B")
+    _Assert(Not _Tree_Remove($t2, "B"), "manual: removing a missing window -> False")
+    _Tree_Remove($t2, "A")
+    _Tree_Remove($t2, "C")
+    _Assert($t2[0][0] = -1 And _TreeText($t2) = "", "manual: tree empty after removing all windows")
+
+    ; Wrong number of windows or no tree: fibonacci is used instead.
+    $a = _Layout_Manual($aArea, 2, _ManualParams($t))
+    _Assert(_Layout_IsValidResult($a, 2), "manual: count mismatch falls back to a valid layout")
+    $a = _Layout_Compute(_Layout_Find("manual"), $aArea, 3, 0, 0, $g_aTestParams)
+    _Assert(Not @error And _Layout_IsValidResult($a, 3), "manual: empty tree falls back to a valid layout")
+
+    ; Pruning keeps node indexes; split changes can be copied back.
+    Local $aKeep[2] = ["A", "C"]
+    Local $p = _Tree_Prune($t, $aKeep, 2)
+    $s = _TreeText($p)
+    _Assert($s = "A,C", "manual: pruned view A,C (got " & $s & ")")
+    _Assert(_Tree_FindLeaf($p, "C") = _Tree_FindLeaf($t, "C"), "manual: pruning keeps node indexes")
+    $a = _Layout_Manual($aArea, 2, _ManualParams($p))
+    _AssertRect($a, 1, 500, 0, 500, 800, "manual: C gets the place of hidden B")
+    _Tree_AdjustRatio($p, "A", 0.1)
+    _Tree_CopySplits($t, $p)
+    $a = _Layout_Manual($aArea, 3, _ManualParams($t))
+    _AssertRect($a, 0, 0, 0, 600, 800, "manual: ratio change of the view copied back")
+
+    ; Ratio of the split next to a window (second child: inverted).
+    _Tree_AdjustRatio($t, "C", 0.2)
+    $a = _Layout_Manual($aArea, 3, _ManualParams($t))
+    _AssertRect($a, 1, 600, 0, 400, 240, "manual: growing C (bottom) shrinks B")
+    _Tree_AdjustRatio($t, "A", 5)
+    $a = _Layout_Manual($aArea, 3, _ManualParams($t))
+    _AssertRect($a, 0, 0, 0, 900, 800, "manual: ratio limited to 90 %")
+    _Tree_ResetRatios($t)
+    $a = _Layout_Manual($aArea, 3, _ManualParams($t))
+    _AssertRect($a, 0, 0, 0, 500, 800, "manual: reset ratios to 50 %")
+
+    ; Toggle split direction of B / C.
+    _Assert(_Tree_ToggleSplit($t, "C"), "manual: toggle split of C")
+    $a = _Layout_Manual($aArea, 3, _ManualParams($t))
+    _AssertRect($a, 2, 750, 0, 250, 800, "manual: C right of B after toggle")
+    _Tree_ToggleSplit($t, "C")
+    Local $t1 = _Tree_New()
+    _Tree_Insert($t1, "A", "", "right")
+    _Assert(Not _Tree_ToggleSplit($t1, "A"), "manual: a single window has no split to toggle")
+
+    ; Swapping windows, also with a window of another tree.
+    $t2 = $t
+    _Tree_SwapKeys($t2, "A", "C")
+    $s = _TreeText($t2)
+    _Assert($s = "C,B,A", "manual: swap A and C -> C,B,A (got " & $s & ")")
+    _Tree_SwapKeys($t2, "B", "X")
+    $s = _TreeText($t2)
+    _Assert($s = "C,X,A", "manual: swap with a window of another monitor -> C,X,A (got " & $s & ")")
+
+    ; Longer side decides the direction without preselection.
+    Local $aWide[4] = [0, 0, 300, 200], $aSquare[4] = [0, 0, 200, 200], $aHigh[4] = [0, 0, 200, 300]
+    _Assert(_Tree_SideForRect($aWide) = "right", "manual: wide window is split to the right")
+    _Assert(_Tree_SideForRect($aSquare) = "right", "manual: square window is split to the right")
+    _Assert(_Tree_SideForRect($aHigh) = "down", "manual: high window is split downwards")
+    Local $aRegion = _Tree_LeafRegion($t, "C", $aArea)
+    _Assert($aRegion[0] = 500 And $aRegion[1] = 400 And $aRegion[2] = 500 And $aRegion[3] = 400, _
+            "manual: region of C (got " & $aRegion[0] & "," & $aRegion[1] & " " & $aRegion[2] & "x" & $aRegion[3] & ")")
+
+    ; Mouse resize: right edge of A, top edge of C.
+    Local $iManual = _Layout_Find("manual")
+    Local $aOld[4] = [0, 0, 500, 800], $aNew[4] = [0, 0, 600, 800]
+    Local $aParams = _Layout_ResizeParams($iManual, $aArea, 3, 0, 0, _ManualParams($t), 0, $aOld, $aNew)
+    _Assert(Not @error, "manual: resize accepted")
+    $a = _Layout_Manual($aArea, 3, $aParams)
+    _AssertRect($a, 0, 0, 0, 600, 800, "manual: right edge of A moved to 600")
+    Local $aOldC[4] = [500, 400, 500, 400], $aNewC[4] = [500, 200, 500, 600]
+    $aParams = _Layout_ResizeParams($iManual, $aArea, 3, 0, 0, _ManualParams($t), 2, $aOldC, $aNewC)
+    $a = _Layout_Manual($aArea, 3, $aParams)
+    _AssertRect($a, 1, 500, 0, 500, 200, "manual: top edge of C moved to 200, B shrinks")
+    _AssertRect($a, 0, 0, 0, 500, 800, "manual: A unchanged by the resize of C")
+
+    ; Preselection marker: the half where the next window goes.
+    Local $aWin[4] = [100, 50, 400, 300]
+    Local $aM = _Border_CalcMarker($aWin, "right")
+    _Assert($aM[0] = 300 And $aM[1] = 50 And $aM[2] = 200 And $aM[3] = 300, "marker right (got " & $aM[0] & "," & $aM[1] & " " & $aM[2] & "x" & $aM[3] & ")")
+    $aM = _Border_CalcMarker($aWin, "down")
+    _Assert($aM[0] = 100 And $aM[1] = 200 And $aM[2] = 400 And $aM[3] = 150, "marker down (got " & $aM[0] & "," & $aM[1] & " " & $aM[2] & "x" & $aM[3] & ")")
+EndFunc   ;==>_Test_Manual

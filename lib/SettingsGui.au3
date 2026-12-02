@@ -70,28 +70,28 @@ Func _Settings_Open()
     EndIf
 
     $g_fSettingsScale = _Settings_GetDpiScale()
-    $g_hSettingsGui = GUICreate("TilingWM Settings", __Settings_Px(500), __Settings_Px(640))
+    $g_hSettingsGui = GUICreate("TilingWM Settings", __Settings_Px(500), __Settings_Px(664))
     GUISetOnEvent($GUI_EVENT_CLOSE, "_Settings_OnCancel", $g_hSettingsGui)
 
-    GUICtrlCreateTab(__Settings_Px(8), __Settings_Px(8), __Settings_Px(484), __Settings_Px(562))
+    GUICtrlCreateTab(__Settings_Px(8), __Settings_Px(8), __Settings_Px(484), __Settings_Px(586))
     _Settings_CreateGeneralTab()
     _Settings_CreateLayoutTab()
     _Settings_CreateHotkeysTab()
     _Settings_CreateRulesTab()
     GUICtrlCreateTabItem("") ; end of tab definitions
 
-    $g_idSetStatus = GUICtrlCreateLabel("", __Settings_Px(8), __Settings_Px(576), __Settings_Px(484), __Settings_Px(20))
+    $g_idSetStatus = GUICtrlCreateLabel("", __Settings_Px(8), __Settings_Px(600), __Settings_Px(484), __Settings_Px(20))
 
-    Local $idOpenIni = GUICtrlCreateButton("Open INI file", __Settings_Px(8), __Settings_Px(602), __Settings_Px(100), __Settings_Px(28))
+    Local $idOpenIni = GUICtrlCreateButton("Open INI file", __Settings_Px(8), __Settings_Px(626), __Settings_Px(100), __Settings_Px(28))
     GUICtrlSetOnEvent($idOpenIni, "_Settings_OnOpenIni")
     GUICtrlSetTip($idOpenIni, "Open TilingWM.ini in the default text editor")
-    Local $idDefaults = GUICtrlCreateButton("Defaults", __Settings_Px(116), __Settings_Px(602), __Settings_Px(80), __Settings_Px(28))
+    Local $idDefaults = GUICtrlCreateButton("Defaults", __Settings_Px(116), __Settings_Px(626), __Settings_Px(80), __Settings_Px(28))
     GUICtrlSetOnEvent($idDefaults, "_Settings_OnDefaults")
     GUICtrlSetTip($idDefaults, "Reset General, Layout and Hotkeys to their default values (rules stay unchanged)")
-    Local $idSave = GUICtrlCreateButton("Save", __Settings_Px(330), __Settings_Px(602), __Settings_Px(78), __Settings_Px(28))
+    Local $idSave = GUICtrlCreateButton("Save", __Settings_Px(330), __Settings_Px(626), __Settings_Px(78), __Settings_Px(28))
     GUICtrlSetOnEvent($idSave, "_Settings_OnSave")
     GUICtrlSetState($idSave, $GUI_DEFBUTTON)
-    Local $idCancel = GUICtrlCreateButton("Cancel", __Settings_Px(414), __Settings_Px(602), __Settings_Px(78), __Settings_Px(28))
+    Local $idCancel = GUICtrlCreateButton("Cancel", __Settings_Px(414), __Settings_Px(626), __Settings_Px(78), __Settings_Px(28))
     GUICtrlSetOnEvent($idCancel, "_Settings_OnCancel")
 
     _Settings_LoadCurrentValues()
@@ -158,12 +158,13 @@ Func _Settings_CreateLayoutTab()
 
     GUICtrlCreateLabel( _
             "Layouts: fibonacci, master-stack (main area left), wide (main area on top), centered-master " & _
-            "(main area in the middle), columns, rows, grid, monocle (every window full size)." & @CRLF & @CRLF & _
+            "(main area in the middle), columns, rows, grid, monocle (every window full size), manual (you choose " & _
+            "where the next window goes: Ctrl+Alt+H right, Ctrl+Alt+V below, Ctrl+Alt+T turns a split)." & @CRLF & @CRLF & _
             "While TilingWM runs, the split can be changed with the default hotkeys Ctrl+Alt+, and Ctrl+Alt+. " & _
             "(smaller / larger main area), Ctrl+Alt+Shift+, and Ctrl+Alt+Shift+. (fewer / more windows in the main " & _
             "area) and Ctrl+Alt+Backspace (reset), or by resizing a window with the mouse (fibonacci, master-stack, " & _
-            "wide, centered-master). The values here are the defaults used at startup and by reset.", _
-            $iLabelX, __Settings_Px(166), __Settings_Px(450), __Settings_Px(170))
+            "wide, centered-master, manual). The values here are the defaults used at startup and by reset.", _
+            $iLabelX, __Settings_Px(166), __Settings_Px(450), __Settings_Px(210))
 EndFunc   ;==>_Settings_CreateLayoutTab
 
 ; Label + colour input + preview + "Pick..." button (IDs returned via ByRef).
@@ -193,9 +194,9 @@ Func _Settings_CreateHotkeysTab()
     ReDim $g_aSetHotkeyInputs[$iHotkeyCount]
     Local $iY
     For $i = 0 To UBound($g_aHotkeys) - 1
-        $iY = __Settings_Px(90 + $i * 25)
-        GUICtrlCreateLabel($g_aHotkeys[$i][2] & ":", __Settings_Px(24), $iY + __Settings_Px(4), __Settings_Px(220), __Settings_Px(20))
-        $g_aSetHotkeyInputs[$i] = GUICtrlCreateInput("", __Settings_Px(250), $iY, __Settings_Px(200), __Settings_Px(22))
+        $iY = __Settings_Px(84 + $i * 22)
+        GUICtrlCreateLabel($g_aHotkeys[$i][2] & ":", __Settings_Px(24), $iY + __Settings_Px(3), __Settings_Px(220), __Settings_Px(18))
+        $g_aSetHotkeyInputs[$i] = GUICtrlCreateInput("", __Settings_Px(250), $iY, __Settings_Px(200), __Settings_Px(20))
     Next
 EndFunc   ;==>_Settings_CreateHotkeysTab
 

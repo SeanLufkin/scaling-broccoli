@@ -20,8 +20,12 @@
 ; so the window filter ignores it. It is kept directly above the target window
 ; in the Z-order, so windows in front of the target also cover the frame.
 ;
+; A second window of the same kind, the preselection marker (issue #7), is a
+; translucent filled rectangle over the half of a window where the next new
+; window will go in the manual layout.
+;
 ; Apply layer: Core decides WHICH window gets the frame; this module only
-; draws it. _Border_CalcFrame() is a pure function.
+; draws it. _Border_CalcFrame() and _Border_CalcMarker() are pure functions.
 ; =============================================================================
 
 Global Const $BORDER_WS_POPUP = 0x80000000
@@ -35,6 +39,10 @@ Global $g_hBorderWin = 0           ; the frame window
 Global $g_bBorderVisible = False
 Global $g_iBorderColor = -1        ; current colour (0xRRGGBB)
 Global $g_sBorderShape = ""        ; "w|h|width|radius" of the current region
+Global $g_hMarkerWin = 0           ; the preselection marker window
+Global $g_bMarkerVisible = False
+Global $g_iMarkerColor = -1
+Global Const $BORDER_MARKER_ALPHA = 90 ; translucent: the window stays readable
 
 ; -----------------------------------------------------------------------------
 ; Computes the frame window for a visible window frame [x, y, w, h].
@@ -55,6 +63,28 @@ Func _Border_CalcFrame($aRect, $iWidth, $iRadius)
 EndFunc   ;==>_Border_CalcFrame
 
 ; -----------------------------------------------------------------------------
+; Preselection marker for a window frame [x, y, w, h]: the half on $sSide
+; ("right", "left", "down", "up"), as [x, y, w, h]. Pure function.
+; -----------------------------------------------------------------------------
+Func _Border_CalcMarker($aRect, $sSide)
+    Local $aMarker[4] = [$aRect[0], $aRect[1], $aRect[2], $aRect[3]]
+    Local $iHalfW = Int($aRect[2] / 2), $iHalfH = Int($aRect[3] / 2)
+    Switch $sSide
+        Case "left"
+            $aMarker[2] = $iHalfW
+        Case "right"
+            $aMarker[0] = $aRect[0] + $aRect[2] - $iHalfW
+            $aMarker[2] = $iHalfW
+        Case "up"
+            $aMarker[3] = $iHalfH
+        Case Else ; "down"
+            $aMarker[1] = $aRect[1] + $aRect[3] - $iHalfH
+            $aMarker[3] = $iHalfH
+    EndSwitch
+    Return $aMarker
+EndFunc   ;==>_Border_CalcMarker
+
+; -----------------------------------------------------------------------------
 ; Corner radius in physical pixels for a window: 8 logical pixels scaled to
 ; the window's DPI on Windows 11, 0 (square) on older Windows.
 ; -----------------------------------------------------------------------------
@@ -66,10 +96,20 @@ Func _Border_GetCornerRadius($hTarget)
     Return Round($BORDER_WIN11_RADIUS * $iDpi / 96)
 EndFunc   ;==>_Border_GetCornerRadius
 
-; Creates the frame window. Called once at startup (before the settings
+; Creates the frame and marker windows. Called once at startup (before the settings
 ; window can exist, because GUICreate changes AutoIt's "current" GUI) and
 ; again on first use if that failed.
 Func _Border_Init()
+    If $g_hMarkerWin = 0 Then
+        ; Same kind of window as the frame, filled and translucent.
+        $g_hMarkerWin = GUICreate("TilingWM Preselection", 1, 1, -32000, -32000, $BORDER_WS_POPUP, $BORDER_WS_EX_EXSTYLE)
+        If $g_hMarkerWin = 0 Then
+            _LogWarn("Could not create the preselection marker.")
+        Else
+            WinSetTrans($g_hMarkerWin, "", $BORDER_MARKER_ALPHA)
+            $g_iMarkerColor = -1
+        EndIf
+    EndIf
     If $g_hBorderWin <> 0 Then Return True
     $g_hBorderWin = GUICreate("TilingWM Border", 1, 1, -32000, -32000, $BORDER_WS_POPUP, $BORDER_WS_EX_EXSTYLE)
     If $g_hBorderWin = 0 Then
@@ -101,19 +141,7 @@ Func _Border_Show($hTarget, $aRect, $iWidth, $iRgb)
     Local $iRadius = _Border_GetCornerRadius($hTarget)
     Local $aFrame = _Border_CalcFrame($aRect, $iWidth, $iRadius)
 
-    ; Directly above the target: insert after the window that is in front of
-    ; it, skipping our own frame window (after the first call it is right there).
-    Local $hInsertAfter = 0 ; HWND_TOP
-    Local $hPrev = $hTarget, $aPrev
-    While 1
-        $aPrev = DllCall("user32.dll", "hwnd", "GetWindow", "hwnd", $hPrev, "uint", $BORDER_GW_HWNDPREV)
-        If @error Or $aPrev[0] = 0 Then ExitLoop
-        $hPrev = $aPrev[0]
-        If String($hPrev) <> String($g_hBorderWin) Then
-            $hInsertAfter = $hPrev
-            ExitLoop
-        EndIf
-    WEnd
+    Local $hInsertAfter = __Border_InsertAfter($hTarget)
     DllCall("user32.dll", "bool", "SetWindowPos", "hwnd", $g_hBorderWin, "hwnd", $hInsertAfter, _
             "int", $aFrame[0], "int", $aFrame[1], "int", $aFrame[2], "int", $aFrame[3], "uint", $BORDER_SWP_FLAGS)
 
@@ -125,6 +153,40 @@ Func _Border_Show($hTarget, $aRect, $iWidth, $iRgb)
     $g_bBorderVisible = True
     Return True
 EndFunc   ;==>_Border_Show
+
+; Window after which an overlay goes so that it lies directly above $hTarget
+; in the Z-order: the window in front of the target, skipping TilingWM's own
+; overlays (after the first call they are right there). 0 = HWND_TOP.
+Func __Border_InsertAfter($hTarget)
+    Local $hPrev = $hTarget, $aPrev
+    While 1
+        $aPrev = DllCall("user32.dll", "hwnd", "GetWindow", "hwnd", $hPrev, "uint", $BORDER_GW_HWNDPREV)
+        If @error Or $aPrev[0] = 0 Then Return 0
+        $hPrev = $aPrev[0]
+        If String($hPrev) <> String($g_hBorderWin) And String($hPrev) <> String($g_hMarkerWin) Then Return $hPrev
+    WEnd
+EndFunc   ;==>__Border_InsertAfter
+
+; -----------------------------------------------------------------------------
+; Shows the preselection marker $aRect [x, y, w, h] above window $hTarget.
+; -----------------------------------------------------------------------------
+Func _Border_ShowMarker($hTarget, $aRect, $iRgb)
+    If $g_hMarkerWin = 0 Then Return False
+    If $iRgb <> $g_iMarkerColor Then
+        GUISetBkColor($iRgb, $g_hMarkerWin)
+        $g_iMarkerColor = $iRgb
+    EndIf
+    DllCall("user32.dll", "bool", "SetWindowPos", "hwnd", $g_hMarkerWin, "hwnd", __Border_InsertAfter($hTarget), _
+            "int", $aRect[0], "int", $aRect[1], "int", $aRect[2], "int", $aRect[3], "uint", $BORDER_SWP_FLAGS)
+    $g_bMarkerVisible = True
+    Return True
+EndFunc   ;==>_Border_ShowMarker
+
+Func _Border_HideMarker()
+    If Not $g_bMarkerVisible Then Return
+    If $g_hMarkerWin <> 0 Then GUISetState(@SW_HIDE, $g_hMarkerWin)
+    $g_bMarkerVisible = False
+EndFunc   ;==>_Border_HideMarker
 
 ; Cuts the frame window to a ring: outer rounded rectangle minus inner one.
 Func __Border_SetRingRegion($aFrame, $iWidth)
@@ -155,6 +217,9 @@ EndFunc   ;==>_Border_Hide
 Func _Border_Shutdown()
     If $g_hBorderWin <> 0 Then GUIDelete($g_hBorderWin)
     $g_hBorderWin = 0
+    If $g_hMarkerWin <> 0 Then GUIDelete($g_hMarkerWin)
+    $g_hMarkerWin = 0
+    $g_bMarkerVisible = False
     $g_bBorderVisible = False
     $g_sBorderShape = ""
 EndFunc   ;==>_Border_Shutdown

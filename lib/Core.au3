@@ -50,6 +50,19 @@ Global $g_bBorderOverlayDirty = False ; the wide frame (Border.au3) must be redr
 Global $g_bBordersTouched = False    ; True once any border colour was changed
 Global $g_hBorderWnd = 0             ; window that currently shows the active colour
 
+; --- Manual layout (issue #7) -------------------------------------------------
+; Preselection: the window (key) that the next new window splits, and the side
+; it goes to ("right", "down", ...). Global, not per monitor: only one window
+; is active at a time.
+Global $g_sPreselKey = ""
+Global $g_sPreselSide = ""
+Global Const $CORE_PRESEL_RGB = 0xF59E0B ; colour of frame and marker while preselected
+; The last two tiled windows that were active, newest first. A new window
+; usually becomes active before it is tiled, so the window that was active
+; before it is the one it splits.
+Global $g_sFocusKey = ""
+Global $g_sPrevFocusKey = ""
+
 ; Window currently dragged by the user (or 0). A record's "Dragging" flag only
 ; counts while it matches this handle; see _Core_IsBeingDragged().
 Global $g_hDragWnd = 0
@@ -118,6 +131,7 @@ EndFunc   ;==>_Core_SetParams
 
 ; Text for the log, e.g. "main area 55 %, 1 main window(s)".
 Func _Core_DescribeParams($aParams)
+    If _Core_IsManual() And UBound($aParams) > $LAYOUT_P_TREE Then Return "tree " & _Tree_Describe($aParams[$LAYOUT_P_TREE])
     Return "main area " & Round($aParams[$LAYOUT_P_RATIO] * 100) & " %, " & $aParams[$LAYOUT_P_MASTERS] & " main window(s)"
 EndFunc   ;==>_Core_DescribeParams
 
@@ -130,6 +144,20 @@ EndFunc   ;==>_Core_DescribeLayoutOn
 ; monitor of the active window $hWnd.
 Func _Core_AdjustRatio($hWnd, $fDelta)
     Local $sMonitor = _Core_CommandMonitor($hWnd)
+    If _Core_IsManual() Then
+        ; Manual layout: the split next to the active window.
+        Local $aView = _Core_ManualView($sMonitor)
+        Local $aTree = $aView[$LAYOUT_P_TREE]
+        If Not _Tree_AdjustRatio($aTree, _Model_Key($hWnd), $fDelta) Then
+            _LogDebug("Resize split: the active window is not split with another window.")
+            Return
+        EndIf
+        $aView[$LAYOUT_P_TREE] = $aTree
+        _Core_StoreManualView($sMonitor, $aView)
+        _LogInfo(_Core_DescribeLayoutOn($sMonitor) & ": " & _Core_DescribeParams(_Core_GetParams($sMonitor)))
+        _Core_Relayout()
+        Return
+    EndIf
     Local $aParams = _Core_GetParams($sMonitor)
     $aParams[$LAYOUT_P_RATIO] = _Layout_ClampRatio(Round($aParams[$LAYOUT_P_RATIO] + $fDelta, 3))
     _Core_SetParams($sMonitor, $aParams)
@@ -152,6 +180,16 @@ EndFunc   ;==>_Core_AdjustMasters
 ; of the active window $hWnd.
 Func _Core_ResetLayoutParams($hWnd)
     Local $sMonitor = _Core_CommandMonitor($hWnd)
+    If _Core_IsManual() Then
+        ; Manual layout: keep the arrangement, only even out the splits.
+        Local $aParams = _Core_GetParams($sMonitor), $aTree = $aParams[$LAYOUT_P_TREE]
+        _Tree_ResetRatios($aTree)
+        $aParams[$LAYOUT_P_TREE] = $aTree
+        _Core_SetParams($sMonitor, $aParams)
+        _LogInfo(_Core_DescribeLayoutOn($sMonitor) & " reset: " & _Core_DescribeParams($aParams))
+        _Core_Relayout()
+        Return
+    EndIf
     _Core_SetParams($sMonitor, _Layout_DefaultParams($g_iMasterRatioPct / 100, $g_iMasterCount))
     _LogInfo(_Core_DescribeLayoutOn($sMonitor) & " reset: " & _Core_DescribeParams(_Core_GetParams($sMonitor)))
     _Core_Relayout()
@@ -182,14 +220,22 @@ Func _Core_ApplyMouseResize($hWnd)
         $iCount += 1
     Next
     Local $aOld[4] = [$g_aLastTiles[$iTile][1], $g_aLastTiles[$iTile][2], $g_aLastTiles[$iTile][3], $g_aLastTiles[$iTile][4]]
+    ; The manual layout works on the tree of the windows that are shown.
+    Local $bManual = _Core_IsManual()
+    Local $aCurrent = ($bManual ? _Core_ManualView($sMonitor) : _Core_GetParams($sMonitor))
     Local $aParams = _Layout_ResizeParams($g_iLayoutIndex, _WorkArea_Get($iMonitor), $iCount, $g_iGap, $g_iOuterGap, _
-            _Core_GetParams($sMonitor), $iIndex, $aOld, $aNew)
+            $aCurrent, $iIndex, $aOld, $aNew)
     Local $iError = @error
     If $iError Then
         _LogDebug("Resize could not be applied to the layout (error " & $iError & ").")
         Return
     EndIf
-    _Core_SetParams($sMonitor, $aParams)
+    If $bManual Then
+        _Core_StoreManualView($sMonitor, $aParams)
+        $aParams = _Core_GetParams($sMonitor)
+    Else
+        _Core_SetParams($sMonitor, $aParams)
+    EndIf
     _LogInfo(_Core_DescribeLayoutOn($sMonitor) & " adjusted by mouse: " & _Core_DescribeParams($aParams))
 EndFunc   ;==>_Core_ApplyMouseResize
 
@@ -202,6 +248,7 @@ EndFunc   ;==>_Core_IsNullHandle
 ; Single place that changes the active layout (keeps log and tray tooltip in sync).
 Func _Core_SetLayoutIndex($iIndex)
     $g_iLayoutIndex = $iIndex
+    If Not _Core_IsManual() Then _Core_ClearPreselect()
     TraySetToolTip("TilingWM - " & _Layout_GetName($g_iLayoutIndex))
     _LogInfo("Active layout: " & _Layout_GetName($g_iLayoutIndex))
 EndFunc   ;==>_Core_SetLayoutIndex
@@ -266,7 +313,7 @@ Func _Core_HandleEvent($iType, $hWnd)
     If $iType <> $EVT_WINDOW_REDRAW And $iType <> $EVT_LOCATION_CHANGED Then _LogDebug("Event " & _Queue_EventName($iType) & " " & String($hWnd))
     ; Anything that happens to the framed window (move, resize, minimize,
     ; hide, close ...) means the frame has to follow.
-    If _Model_Key($hWnd) = _Model_Key($g_hBorderWnd) Then $g_bBorderOverlayDirty = True
+    If _Model_Key($hWnd) = _Model_Key($g_hBorderWnd) Or ($g_sPreselKey <> "" And _Model_Key($hWnd) = $g_sPreselKey) Then $g_bBorderOverlayDirty = True
 
     Switch $iType
         Case $EVT_WINDOW_DESTROYED, $EVT_OBJECT_DESTROYED
@@ -340,9 +387,13 @@ Func _Core_HandleEvent($iType, $hWnd)
             ; Known windows: nothing to do. Unknown windows may have become
             ; tileable in the meantime (e.g. a title was set after creation).
             If Not _Model_Has($hWnd) And _Core_TryManage($hWnd) Then _Core_RequestLayout()
-            If $iType = $EVT_WINDOW_ACTIVATED Then _Core_UpdateFocusBorder()
+            If $iType = $EVT_WINDOW_ACTIVATED Then
+                _Core_TrackFocus()
+                _Core_UpdateFocusBorder()
+            EndIf
 
         Case $EVT_FOREGROUND_CHANGED
+            _Core_TrackFocus()
             _Core_UpdateFocusBorder()
     EndSwitch
 EndFunc   ;==>_Core_HandleEvent
@@ -524,6 +575,7 @@ Func _Core_Relayout()
     ReDim $g_aLastTiles[_Layout_Max(1, $iOrderCount)][6]
     $g_iLastTileCount = 0
     Local $aWindows[$iOrderCount + 1], $iCount, $hWnd, $sMonitor, $aRects, $aRect[4], $bRetry = False
+    Local $bManual = _Core_IsManual(), $aParams
     For $iMonitor = 0 To _WorkArea_Count() - 1
         ; 1. Tiled windows of this monitor that get a tile, in order (minimized,
         ;    hidden, cloaked or user-maximized ones keep their place but get no
@@ -537,10 +589,14 @@ Func _Core_Relayout()
                 $iCount += 1
             EndIf
         Next
+        ; Manual layout: bring the tree up to date (also when no window is
+        ; shown, so closed windows leave it) and put the windows in its order.
+        $aParams = _Core_GetParams($sMonitor)
+        If $bManual Then $aParams = _Core_PrepareManual($sMonitor, _WorkArea_Get($iMonitor), $aWindows, $iCount)
         If $iCount = 0 Then ContinueLoop
 
         ; 2. Pure layout calculation.
-        $aRects = _Core_ComputeLayout($sMonitor, _WorkArea_Get($iMonitor), $iCount)
+        $aRects = _Core_ComputeLayout($sMonitor, _WorkArea_Get($iMonitor), $iCount, $aParams)
         If @error Then ContinueLoop
 
         ; 3. Remember the result and apply it.
@@ -586,8 +642,8 @@ EndFunc   ;==>_Core_Relayout
 ; fails, TilingWM switches to the first layout (logged). Sets @error if no
 ; rectangles could be computed.
 ; -----------------------------------------------------------------------------
-Func _Core_ComputeLayout($sMonitor, $aArea, $iCount)
-    Local $aRects = _Layout_Compute($g_iLayoutIndex, $aArea, $iCount, $g_iGap, $g_iOuterGap, _Core_GetParams($sMonitor))
+Func _Core_ComputeLayout($sMonitor, $aArea, $iCount, $aParams)
+    Local $aRects = _Layout_Compute($g_iLayoutIndex, $aArea, $iCount, $g_iGap, $g_iOuterGap, $aParams)
     Local $iError = @error
     If Not $iError Then Return $aRects
     _LogError("Layout '" & _Layout_GetName($g_iLayoutIndex) & "' failed (error " & $iError & ").")
@@ -597,6 +653,261 @@ Func _Core_ComputeLayout($sMonitor, $aArea, $iCount)
     If @error Then Return SetError(1, 0, 0)
     Return $aRects
 EndFunc   ;==>_Core_ComputeLayout
+
+; =============================================================================
+; Manual layout (issue #7)
+; =============================================================================
+; Every monitor keeps a tree (LayoutManual.au3) of ALL its tiled windows,
+; including minimized, hidden and maximized ones, so these get their exact
+; place back. Layout, resize and ratio commands work on a pruned copy (the
+; "view") that only contains the windows that are shown; changed splits are
+; copied back into the full tree (node indexes are the same in both).
+
+; True if the active layout is the manual one.
+Func _Core_IsManual()
+    Return _Layout_GetName($g_iLayoutIndex) = "manual"
+EndFunc   ;==>_Core_IsManual
+
+; -----------------------------------------------------------------------------
+; Called by the layout pass for one monitor. Brings the monitor's tree up to
+; date (windows that left the monitor or the tiling are removed, new ones are
+; inserted), sorts $aWindows (the $iCount windows that get a tile) into the
+; order of the tree's leaves and returns the parameters with the view tree.
+; -----------------------------------------------------------------------------
+Func _Core_PrepareManual($sMonitor, $aArea, ByRef $aWindows, $iCount)
+    Local $aParams = _Core_GetParams($sMonitor), $aTree = $aParams[$LAYOUT_P_TREE]
+    Local $sBefore = _Tree_Describe($aTree)
+
+    ; All tiled windows of this monitor (also those without a tile), and the
+    ; keys of the shown ones.
+    Local $iOrderCount = _Order_Count(), $hWnd
+    Local $aAll[$iOrderCount + 1], $iAll = 0, $aShown[$iCount + 1]
+    For $i = 0 To $iOrderCount - 1
+        $hWnd = _Order_Get($i)
+        If _Model_Get($hWnd, "Monitor") <> $sMonitor Then ContinueLoop
+        $aAll[$iAll] = $hWnd
+        $iAll += 1
+    Next
+    For $i = 0 To $iCount - 1
+        $aShown[$i] = _Model_Key($aWindows[$i])
+    Next
+
+    ; 1. Windows that were closed, floated or moved to another monitor leave
+    ;    the tree; their siblings take over their space.
+    Local $aLeaves = _Tree_Leaves($aTree), $iLeaves = @extended, $bFound
+    For $i = 0 To $iLeaves - 1
+        $bFound = False
+        For $j = 0 To $iAll - 1
+            If _Model_Key($aAll[$j]) = $aLeaves[$i] Then
+                $bFound = True
+                ExitLoop
+            EndIf
+        Next
+        If $bFound Then ContinueLoop
+        _Tree_Remove($aTree, $aLeaves[$i])
+        If $aLeaves[$i] = $g_sPreselKey Then _Core_ClearPreselect()
+    Next
+
+    ; 2. New windows split a window: see _Core_ManualInsertTarget.
+    Local $sKey, $sTarget, $sSide, $sLastInserted = ""
+    For $j = 0 To $iAll - 1
+        $sKey = _Model_Key($aAll[$j])
+        If _Tree_FindLeaf($aTree, $sKey) >= 0 Then ContinueLoop
+        $sTarget = _Core_ManualInsertTarget($aAll[$j], $aTree, $sLastInserted, $sSide)
+        If $sTarget = "" And $aTree[0][0] >= 0 Then
+            $aLeaves = _Tree_Leaves($aTree)
+            $sTarget = $aLeaves[@extended - 1]
+        EndIf
+        If $sSide = "" Then
+            ; bspwm's scheme: split the target along its longer side, as it
+            ; is shown right now.
+            $sSide = _Tree_SideForRect(_Tree_LeafRegion(_Tree_Prune($aTree, $aShown, $iCount), $sTarget, $aArea))
+        EndIf
+        _Tree_Insert($aTree, $sKey, $sTarget, $sSide)
+        _LogDebug("Manual layout: " & $sKey & ($sTarget = "" ? " is the first window" : " placed " & $sSide & " of " & $sTarget))
+        $sLastInserted = $sKey
+    Next
+
+    $aParams[$LAYOUT_P_TREE] = $aTree
+    _Core_SetParams($sMonitor, $aParams)
+    If _Tree_Describe($aTree) <> $sBefore Then _LogDebug("Manual layout on " & $sMonitor & ": " & _Tree_Describe($aTree))
+
+    ; 3. The view: only the shown windows, in the order of the tree.
+    Local $aView = $aParams
+    $aView[$LAYOUT_P_TREE] = _Tree_Prune($aTree, $aShown, $iCount)
+    Local $aKeys = _Tree_Leaves($aView[$LAYOUT_P_TREE]), $iKeys = @extended
+    If $iKeys = $iCount Then
+        For $i = 0 To $iCount - 1
+            $aWindows[$i] = _Model_KeyToHwnd($aKeys[$i])
+        Next
+    EndIf
+    Return $aView
+EndFunc   ;==>_Core_PrepareManual
+
+; -----------------------------------------------------------------------------
+; Window (key) that a new window $hWnd splits, in this order:
+;   1. the tile it was moved to with a hotkey from another monitor,
+;   2. the preselected window (the preselection is used up),
+;   3. the window inserted just before in the same pass (e.g. at startup),
+;   4. the active tiled window, or the one active before $hWnd itself,
+;   5. "" = the last window of the tree.
+; $sSide is set for 1 and 2, otherwise "" (longer side).
+; -----------------------------------------------------------------------------
+Func _Core_ManualInsertTarget($hWnd, $aTree, $sLastInserted, ByRef $sSide)
+    $sSide = ""
+    Local $sTarget = _Model_Get($hWnd, "ManualTarget", "")
+    If $sTarget <> "" Then
+        Local $sHintSide = _Model_Get($hWnd, "ManualSide", "")
+        _Model_Set($hWnd, "ManualTarget", "")
+        _Model_Set($hWnd, "ManualSide", "")
+        If _Tree_FindLeaf($aTree, $sTarget) >= 0 Then
+            $sSide = $sHintSide
+            Return $sTarget
+        EndIf
+    EndIf
+    If $g_sPreselKey <> "" And _Tree_FindLeaf($aTree, $g_sPreselKey) >= 0 Then
+        $sTarget = $g_sPreselKey
+        $sSide = $g_sPreselSide
+        _LogInfo("Manual layout: new window placed " & $sSide & " of the preselected window.")
+        _Core_ClearPreselect()
+        Return $sTarget
+    EndIf
+    If $sLastInserted <> "" Then Return $sLastInserted
+    If _Tree_FindLeaf($aTree, $g_sFocusKey) >= 0 Then Return $g_sFocusKey
+    If _Tree_FindLeaf($aTree, $g_sPrevFocusKey) >= 0 Then Return $g_sPrevFocusKey
+    Return ""
+EndFunc   ;==>_Core_ManualInsertTarget
+
+; Remembers the last two active tiled windows (see $g_sFocusKey).
+Func _Core_TrackFocus()
+    Local $hForeground = _W32_GetForegroundWindow()
+    If Not _Model_IsTiled($hForeground) Then Return
+    Local $sKey = _Model_Key($hForeground)
+    If $sKey = $g_sFocusKey Then Return
+    $g_sPrevFocusKey = $g_sFocusKey
+    $g_sFocusKey = $sKey
+EndFunc   ;==>_Core_TrackFocus
+
+; Parameters of the manual layout on a monitor with the view tree of the last
+; layout pass (the windows that hold a tile there, in tile order).
+Func _Core_ManualView($sMonitor)
+    Local $aParams = _Core_GetParams($sMonitor), $iMonitor = _WorkArea_IndexOfId($sMonitor)
+    Local $aKeys[$g_iLastTileCount + 1], $iCount = 0
+    For $i = 0 To $g_iLastTileCount - 1
+        If $g_aLastTiles[$i][5] <> $iMonitor Then ContinueLoop
+        $aKeys[$iCount] = _Model_Key($g_aLastTiles[$i][0])
+        $iCount += 1
+    Next
+    $aParams[$LAYOUT_P_TREE] = _Tree_Prune($aParams[$LAYOUT_P_TREE], $aKeys, $iCount)
+    Return $aParams
+EndFunc   ;==>_Core_ManualView
+
+; Takes the splits of a changed view (see _Core_ManualView) over into the
+; monitor's full tree.
+Func _Core_StoreManualView($sMonitor, $aView)
+    Local $aParams = _Core_GetParams($sMonitor), $aTree = $aParams[$LAYOUT_P_TREE]
+    _Tree_CopySplits($aTree, $aView[$LAYOUT_P_TREE])
+    $aParams[$LAYOUT_P_TREE] = $aTree
+    _Core_SetParams($sMonitor, $aParams)
+EndFunc   ;==>_Core_StoreManualView
+
+; Swaps two windows in the tree of a monitor (see _Tree_SwapKeys).
+Func _Core_SwapTreeKeys($sMonitor, $hA, $hB)
+    Local $aParams = _Core_GetParams($sMonitor), $aTree = $aParams[$LAYOUT_P_TREE]
+    If Not _Tree_SwapKeys($aTree, _Model_Key($hA), _Model_Key($hB)) Then Return
+    $aParams[$LAYOUT_P_TREE] = $aTree
+    _Core_SetParams($sMonitor, $aParams)
+EndFunc   ;==>_Core_SwapTreeKeys
+
+Func _Core_OppositeSide($sSide)
+    Switch $sSide
+        Case "left"
+            Return "right"
+        Case "right"
+            Return "left"
+        Case "up"
+            Return "down"
+    EndSwitch
+    Return "up"
+EndFunc   ;==>_Core_OppositeSide
+
+; -----------------------------------------------------------------------------
+; Preselection hotkeys: the next new window goes to $sSide of the active
+; window. The same hotkey again cancels it.
+; -----------------------------------------------------------------------------
+Func _Core_Preselect($hWnd, $sSide)
+    If Not _Core_IsManual() Then
+        _LogInfo("Preselection only works in the layout 'manual' (active: '" & _Layout_GetName($g_iLayoutIndex) & "').")
+        Return
+    EndIf
+    If Not _Model_IsTiled($hWnd) Or Not _Core_GetsTile($hWnd) Then
+        _LogDebug("Preselection: the active window is not tiled.")
+        Return
+    EndIf
+    Local $sKey = _Model_Key($hWnd)
+    If $sKey = $g_sPreselKey And $sSide = $g_sPreselSide Then
+        _Core_ClearPreselect()
+        _LogInfo("Preselection cancelled.")
+        Return
+    EndIf
+    _Core_ClearPreselect()
+    $g_sPreselKey = $sKey
+    $g_sPreselSide = $sSide
+    _Core_ApplyBorder($hWnd, True)
+    $g_bBorderOverlayDirty = True
+    _LogInfo("Preselection: the next window goes " & $sSide & " of " & _Core_Describe($hWnd))
+EndFunc   ;==>_Core_Preselect
+
+; Removes the preselection and its colour (no log; callers log the reason).
+Func _Core_ClearPreselect()
+    If $g_sPreselKey = "" Then Return
+    Local $hWnd = _Model_KeyToHwnd($g_sPreselKey)
+    $g_sPreselKey = ""
+    $g_sPreselSide = ""
+    If _Model_Has($hWnd) And _W32_IsWindow($hWnd) Then
+        _Core_ApplyBorder($hWnd, _Model_Key($hWnd) = _Model_Key($g_hBorderWnd) And $g_iActiveBorderRgb >= 0)
+    EndIf
+    $g_bBorderOverlayDirty = True
+EndFunc   ;==>_Core_ClearPreselect
+
+; Shows the half of the preselected window where the next window will go.
+Func _Core_UpdatePreselMarker()
+    If $g_sPreselKey = "" Then
+        _Border_HideMarker()
+        Return
+    EndIf
+    Local $hWnd = _Model_KeyToHwnd($g_sPreselKey)
+    If Not _Model_Has($hWnd) Or Not _Filter_IsPresent($hWnd) Or _W32_IsZoomed($hWnd) Then
+        _Border_HideMarker()
+        Return
+    EndIf
+    Local $aFrame = _W32_GetExtendedFrameBounds($hWnd)
+    If @error Then $aFrame = _W32_GetWindowRect($hWnd)
+    If Not IsArray($aFrame) Then
+        _Border_HideMarker()
+        Return
+    EndIf
+    _Border_ShowMarker($hWnd, _Border_CalcMarker($aFrame, $g_sPreselSide), $CORE_PRESEL_RGB)
+EndFunc   ;==>_Core_UpdatePreselMarker
+
+; ToggleSplit: switches the split next to the active window between side by
+; side and on top of each other.
+Func _Core_ToggleSplit($hWnd)
+    If Not _Core_IsManual() Then
+        _LogInfo("Toggling the split only works in the layout 'manual'.")
+        Return
+    EndIf
+    Local $sMonitor = _Core_CommandMonitor($hWnd)
+    Local $aView = _Core_ManualView($sMonitor), $aTree = $aView[$LAYOUT_P_TREE]
+    If Not _Tree_ToggleSplit($aTree, _Model_Key($hWnd)) Then
+        _LogDebug("Toggle split: the active window is not split with another window.")
+        Return
+    EndIf
+    $aView[$LAYOUT_P_TREE] = $aTree
+    _Core_StoreManualView($sMonitor, $aView)
+    _LogInfo(_Core_DescribeLayoutOn($sMonitor) & ": " & _Core_DescribeParams(_Core_GetParams($sMonitor)))
+    _Core_Relayout()
+EndFunc   ;==>_Core_ToggleSplit
 
 ; =============================================================================
 ; Monitors (issue #6)
@@ -661,6 +972,12 @@ EndFunc   ;==>_Core_MoveToMonitor
 Func _Core_SwapWindows($hA, $hB)
     If Not _Order_Swap(_Order_IndexOf($hA), _Order_IndexOf($hB)) Then Return False
     Local $sA = _Model_Get($hA, "Monitor"), $sB = _Model_Get($hB, "Monitor")
+    If _Core_IsManual() Then
+        ; The two leaves swap their windows (on two monitors: each tree gets
+        ; the other window in place of its own).
+        _Core_SwapTreeKeys($sA, $hA, $hB)
+        If $sB <> $sA Then _Core_SwapTreeKeys($sB, $hA, $hB)
+    EndIf
     If $sA <> $sB Then
         _Model_Set($hA, "Monitor", $sB)
         _Model_Set($hB, "Monitor", $sA)
@@ -826,6 +1143,16 @@ Func _Core_MoveDirection($hWnd, $sDirection)
     If $iTarget >= 0 And _Core_IsSwapTarget($hWnd, $g_aLastTiles[$iTarget][0]) Then $hTarget = $g_aLastTiles[$iTarget][0]
 
     If $iMonitor <> $g_aLastTiles[$iSource][5] Then
+        If _Core_IsManual() Then
+            ; Manual layout: split the tile next to the edge the window comes
+            ; from, on that side (coming from the right: right of it).
+            If $iTarget >= 0 Then
+                _Model_Set($hWnd, "ManualTarget", _Model_Key($g_aLastTiles[$iTarget][0]))
+                _Model_Set($hWnd, "ManualSide", _Core_OppositeSide($sDirection))
+            EndIf
+            If _Core_MoveToMonitor($hWnd, $iMonitor) Then _Core_Relayout()
+            Return
+        EndIf
         If _Core_MoveToMonitor($hWnd, $iMonitor, _Core_FindInsertBefore($iSource, $iMonitor, $sDirection)) Then _Core_Relayout()
         Return
     EndIf
@@ -1051,6 +1378,7 @@ EndFunc   ;==>_Core_BordersEnabled
 Func _Core_ApplyBorder($hWnd, $bActive)
     If Not $g_bBorderSupported Then Return
     Local $iRgb = ($bActive ? $g_iActiveBorderRgb : $g_iInactiveBorderRgb)
+    If $g_sPreselKey <> "" And _Model_Key($hWnd) = $g_sPreselKey Then $iRgb = $CORE_PRESEL_RGB
     $g_bBordersTouched = True
     If Not _Apply_SetBorderColor($hWnd, $iRgb) Then
         _LogDebug("Could not set the border colour of " & String($hWnd) & " (HRESULT 0x" & Hex(@extended, 8) & ")")
@@ -1091,6 +1419,7 @@ EndFunc   ;==>_Core_UpdateFocusBorder
 ; -----------------------------------------------------------------------------
 Func _Core_UpdateBorderOverlay()
     $g_bBorderOverlayDirty = False
+    _Core_UpdatePreselMarker()
     If $g_iBorderWidth <= 0 Or $g_iActiveBorderRgb < 0 Or _Core_IsNullHandle($g_hBorderWnd) _
             Or Not _Model_Has($g_hBorderWnd) Or Not _Filter_IsPresent($g_hBorderWnd) Or _W32_IsZoomed($g_hBorderWnd) Then
         _Border_Hide()
@@ -1102,7 +1431,8 @@ Func _Core_UpdateBorderOverlay()
         _Border_Hide()
         Return
     EndIf
-    _Border_Show($g_hBorderWnd, $aFrame, $g_iBorderWidth, $g_iActiveBorderRgb)
+    _Border_Show($g_hBorderWnd, $aFrame, $g_iBorderWidth, _
+            (_Model_Key($g_hBorderWnd) = $g_sPreselKey ? $CORE_PRESEL_RGB : $g_iActiveBorderRgb))
 EndFunc   ;==>_Core_UpdateBorderOverlay
 
 ; Re-applies the colours to all managed windows (after the settings changed;
@@ -1184,6 +1514,7 @@ Func _Core_DumpState()
     For $i = 0 To _WorkArea_Count() - 1
         _LogInfo("  monitor[" & $i & "] " & _WorkArea_Describe($i) & ", " & _Core_DescribeParams(_Core_GetParams(_WorkArea_GetId($i))))
     Next
+    If $g_sPreselKey <> "" Then _LogInfo("  preselection: " & $g_sPreselSide & " of " & $g_sPreselKey)
     Local $hWnd
     For $i = 0 To _Order_Count() - 1
         $hWnd = _Order_Get($i)

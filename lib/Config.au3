@@ -63,7 +63,7 @@ Global $g_iMasterCount = $CFG_DEFAULT_MASTERCOUNT    ; default number of windows
 ; character can no longer be typed.
 ; Convention of tiling window managers: modifier + arrow moves the focus,
 ; modifier + Shift + arrow moves the window.
-Global Const $CFG_HOTKEY_DEFAULTS[19][3] = [ _
+Global Const $CFG_HOTKEY_DEFAULTS[23][3] = [ _
         ["FocusLeft", "^!{LEFT}", "Focus window to the left"], _
         ["FocusRight", "^!{RIGHT}", "Focus window to the right"], _
         ["FocusUp", "^!{UP}", "Focus window above"], _
@@ -80,6 +80,10 @@ Global Const $CFG_HOTKEY_DEFAULTS[19][3] = [ _
         ["DecMasters", "^!+,", "Fewer windows in the main area"], _
         ["IncMasters", "^!+.", "More windows in the main area"], _
         ["ResetLayout", "^!{BACKSPACE}", "Reset the layout split"], _
+        ["PreselectRight", "^!h", "Manual: next window to the right"], _
+        ["PreselectDown", "^!v", "Manual: next window below"], _
+        ["CancelPreselect", "^!{ESC}", "Manual: cancel preselection"], _
+        ["ToggleSplit", "^!t", "Manual: toggle split direction"], _
         ["Retile", "^!r", "Rescan and re-tile"], _
         ["DumpState", "^!d", "Write state to the log"], _
         ["Quit", "^!+q", "Quit TilingWM"]]
@@ -304,7 +308,7 @@ Func _Config_DefaultText()
     $s &= "; =============================================================================" & @CRLF
     $s &= @CRLF
     $s &= "[General]" & @CRLF
-    $s &= "; Layout used at startup: fibonacci, master-stack, wide, centered-master, columns, rows, grid, monocle" & @CRLF
+    $s &= "; Layout used at startup: fibonacci, master-stack, wide, centered-master, columns, rows, grid, monocle, manual" & @CRLF
     $s &= "Layout=fibonacci" & @CRLF
     $s &= "; Gap in pixels between two adjacent tiles." & @CRLF
     $s &= "Gap=8" & @CRLF
