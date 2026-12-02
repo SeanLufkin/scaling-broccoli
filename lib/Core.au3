@@ -806,8 +806,9 @@ EndFunc   ;==>_Core_OnDragEnd
 ; geometrically, so "right" is the window that is really to the right on the
 ; screen, in every layout. The two windows swap their places in the order;
 ; the focus stays on the moved window. At the edge of a monitor the window
-; moves on to the neighbouring monitor and takes over the tile next to the
-; edge it comes from (or, on an empty monitor, the whole monitor).
+; moves on to the neighbouring monitor and is inserted so that its tile lies
+; next to the edge it comes from (or, on an empty monitor, gets the whole
+; monitor); the windows there move as little as possible.
 ; -----------------------------------------------------------------------------
 Func _Core_MoveDirection($hWnd, $sDirection)
     Local $iSource = _Core_FindTileIndex($hWnd)
@@ -825,7 +826,7 @@ Func _Core_MoveDirection($hWnd, $sDirection)
     If $iTarget >= 0 And _Core_IsSwapTarget($hWnd, $g_aLastTiles[$iTarget][0]) Then $hTarget = $g_aLastTiles[$iTarget][0]
 
     If $iMonitor <> $g_aLastTiles[$iSource][5] Then
-        If _Core_MoveToMonitor($hWnd, $iMonitor, $hTarget) Then _Core_Relayout()
+        If _Core_MoveToMonitor($hWnd, $iMonitor, _Core_FindInsertBefore($iSource, $iMonitor, $sDirection)) Then _Core_Relayout()
         Return
     EndIf
     If _Core_IsNullHandle($hTarget) Then Return
@@ -834,6 +835,29 @@ Func _Core_MoveDirection($hWnd, $sDirection)
         _Core_Relayout()
     EndIf
 EndFunc   ;==>_Core_MoveDirection
+
+; -----------------------------------------------------------------------------
+; A window (tile $iSource) moves to monitor $iMonitor in a direction. Returns
+; the window of that monitor before which it is inserted into the order, so
+; that its tile lies next to the edge it comes from (coming from the right it
+; lands on the right side); 0 = at the end. See _Layout_FindInsertIndex.
+; -----------------------------------------------------------------------------
+Func _Core_FindInsertBefore($iSource, $iMonitor, $sDirection)
+    ; Windows of the target monitor that hold a tile, in layout order.
+    Local $aWindows[$g_iLastTileCount + 1], $iCount = 0
+    For $i = 0 To $g_iLastTileCount - 1
+        If $g_aLastTiles[$i][5] <> $iMonitor Or $i = $iSource Then ContinueLoop
+        $aWindows[$iCount] = $g_aLastTiles[$i][0]
+        $iCount += 1
+    Next
+    If $iCount = 0 Then Return 0
+    Local $aSource[4] = [$g_aLastTiles[$iSource][1], $g_aLastTiles[$iSource][2], $g_aLastTiles[$iSource][3], $g_aLastTiles[$iSource][4]]
+    Local $iIndex = _Layout_FindInsertIndex($g_iLayoutIndex, _WorkArea_Get($iMonitor), $iCount, $g_iGap, $g_iOuterGap, _
+            _Core_GetParams(_WorkArea_GetId($iMonitor)), $aSource, $sDirection)
+    _LogDebug("Move " & $sDirection & " to monitor " & $iMonitor & ": position " & $iIndex & " of " & $iCount)
+    If $iIndex < 0 Or $iIndex >= $iCount Then Return 0
+    Return $aWindows[$iIndex]
+EndFunc   ;==>_Core_FindInsertBefore
 
 ; -----------------------------------------------------------------------------
 ; Target of a directional hotkey from tile $iSource: the neighbouring tile

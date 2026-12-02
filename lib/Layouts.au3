@@ -359,6 +359,37 @@ Func _Layout_FindEntryTile($aRects, $iCount, $aSource, $sDirection)
     Return $iBest
 EndFunc   ;==>_Layout_FindEntryTile
 
+; -----------------------------------------------------------------------------
+; A window joins a group of $iCount tiled windows (e.g. another monitor),
+; coming from $aSource ([x, y, w, h]) in a direction. Finds the position in
+; their order at which its tile lies next to the edge it comes from: for
+; every position 0 .. $iCount the layout is computed with the new window
+; there, and the tile closest to that edge wins (see _Layout_FindEntryTile).
+; On a tie the later position wins, so the existing windows move as little
+; as possible. The rectangles do not depend on which window is where, so the
+; new window at position k simply gets rectangle k of a layout for
+; $iCount + 1 windows. Pure function.
+;
+;   Returns the position (0 = before the first window, $iCount = at the end),
+;   or -1 if the layout cannot be computed.
+; -----------------------------------------------------------------------------
+Func _Layout_FindInsertIndex($iLayout, $aWorkArea, $iCount, $iGap, $iOuterGap, $aParams, $aSource, $sDirection)
+    If $iCount < 0 Then Return -1
+    Local $aRects = _Layout_Compute($iLayout, $aWorkArea, $iCount + 1, $iGap, $iOuterGap, $aParams)
+    If @error Then Return -1
+    ; Candidates from the last position to the first, so that a tie (which
+    ; keeps the first candidate) prefers the later position.
+    Local $aCandidates[$iCount + 1][4]
+    For $k = 0 To $iCount
+        For $j = 0 To 3
+            $aCandidates[$iCount - $k][$j] = $aRects[$k][$j]
+        Next
+    Next
+    Local $iBest = _Layout_FindEntryTile($aCandidates, $iCount + 1, $aSource, $sDirection)
+    If $iBest < 0 Then Return -1
+    Return $iCount - $iBest
+EndFunc   ;==>_Layout_FindInsertIndex
+
 ; =============================================================================
 ; Helpers for layout functions
 ; =============================================================================

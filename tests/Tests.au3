@@ -414,6 +414,22 @@ Func _Test_Monitors()
     _Assert(_Layout_FindEntryTile($aGroup, 0, $aSource, "right") = -1, "entry tile: no tiles -> -1")
     _Assert(_Layout_FindEntryTile($aGroup, 3, $aSource, "sideways") = -1, "entry tile: unknown direction -> -1")
 
+    ; Position of a window that joins another monitor (fibonacci, no gaps,
+    ; monitor 0,0 1000x800).
+    Local $iFib = _Layout_Find("fibonacci"), $aArea[4] = [0, 0, 1000, 800]
+    Local $aFromRightMon[4] = [1100, 0, 900, 800], $aFromLeftMon[4] = [-1000, 0, 900, 800]
+    Local $iPos = _Layout_FindInsertIndex($iFib, $aArea, 1, 0, 0, $g_aTestParams, $aFromRightMon, "left")
+    _Assert($iPos = 1, "insert from the right next to 1 window -> at the end, right half (got " & $iPos & ")")
+    $iPos = _Layout_FindInsertIndex($iFib, $aArea, 1, 0, 0, $g_aTestParams, $aFromLeftMon, "right")
+    _Assert($iPos = 0, "insert from the left next to 1 window -> first, left half (got " & $iPos & ")")
+    $iPos = _Layout_FindInsertIndex($iFib, $aArea, 2, 0, 0, $g_aTestParams, $aFromRightMon, "left")
+    _Assert($iPos = 2, "insert from the right next to 2 windows -> at the end (got " & $iPos & ")")
+    Local $aFromRightHigh[4] = [1100, 0, 900, 200]
+    $iPos = _Layout_FindInsertIndex($iFib, $aArea, 2, 0, 0, $g_aTestParams, $aFromRightHigh, "left")
+    _Assert($iPos = 1, "insert from the right, high source -> top right (got " & $iPos & ")")
+    $iPos = _Layout_FindInsertIndex($iFib, $aArea, 0, 0, 0, $g_aTestParams, $aFromRightMon, "left")
+    _Assert($iPos = 0, "insert into an empty monitor -> 0 (got " & $iPos & ")")
+
     ; Mouse resize in centered-master on a monitor left of the primary one
     ; (negative coordinates): master 500 px wide in the middle of 1000 px.
     Local $aLeftMon[4] = [-1000, 0, 1000, 800]

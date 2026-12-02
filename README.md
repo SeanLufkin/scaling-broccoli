@@ -187,8 +187,9 @@ not special.
   monitor, the window is added to it.
 - **Keyboard:** the move hotkeys (`Ctrl+Alt+Shift+arrow keys`) move the window
   to the neighbouring monitor when there is no other window in that direction
-  on its own monitor. It takes over the tile next to the edge it comes from
-  (on an empty monitor the whole monitor). The focus hotkeys work the same way.
+  on its own monitor. It lands on the side it comes from (coming from the
+  right it is placed on the right side), and the windows already there move
+  as little as possible; on an empty monitor it gets the whole monitor. The focus hotkeys work the same way.
   There is no separate "move to next monitor" hotkey.
 - Moving a window with the Windows shortcut `Win+Shift+Left/Right` works too:
   it is tiled on the new monitor from then on.
