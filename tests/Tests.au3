@@ -21,6 +21,7 @@ Opt("MustDeclareVars", 1)
 #include "..\lib\Config.au3"
 #include "..\lib\Apply.au3"
 #include "..\lib\Border.au3"
+#include "..\lib\Autostart.au3"
 
 Global $g_iPassed = 0, $g_iFailed = 0
 Global $g_sFailures = ""   ; names of failed tests, shown in the message box
@@ -41,6 +42,7 @@ _Test_LayoutResize()
 _Test_Monitors()
 _Test_Manual()
 _Test_HotkeyText()
+_Test_Autostart()
 
 Global $sSummary = $g_iPassed & " passed, " & $g_iFailed & " failed"
 ConsoleWrite($sSummary & @CRLF)
@@ -689,3 +691,12 @@ Func _Test_HotkeyText()
         _Assert(StringLeft($sText, 4) = "Ctrl", "default hotkey " & $CFG_HOTKEY_DEFAULTS[$i][0] & " readable (got " & $sText & ")")
     Next
 EndFunc   ;==>_Test_HotkeyText
+
+Func _Test_Autostart()
+    Local $a = _Autostart_Command(True, "C:\AutoIt3\AutoIt3_x64.exe", "C:\Tools\TilingWM\TilingWM.exe")
+    _Assert($a[0] = "C:\Tools\TilingWM\TilingWM.exe" And $a[1] = "", "autostart compiled: exe without arguments (got " & $a[0] & " / " & $a[1] & ")")
+    $a = _Autostart_Command(False, "C:\AutoIt3\AutoIt3_x64.exe", "C:\My Tools\TilingWM.au3")
+    _Assert($a[0] = "C:\AutoIt3\AutoIt3_x64.exe" And $a[1] = '"C:\My Tools\TilingWM.au3"', _
+            "autostart script: AutoIt with quoted script path (got " & $a[0] & " / " & $a[1] & ")")
+    _Assert(StringRight(_Autostart_ShortcutPath(), 13) = "\TilingWM.lnk", "shortcut file name (got " & _Autostart_ShortcutPath() & ")")
+EndFunc   ;==>_Test_Autostart

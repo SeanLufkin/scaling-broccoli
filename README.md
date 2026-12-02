@@ -24,7 +24,8 @@ frame around the active window, a settings window and multiple monitors.
 2. Start `TilingWM.au3` (double click, or right click → *Run Script (x64)*),
    or compile it with Aut2Exe / SciTE (`F7`) and run `TilingWM.exe`.
 3. On the first start `TilingWM.ini` is created next to the script with
-   default values.
+   default values, and TilingWM asks once whether it should start with
+   Windows (see [Start with Windows](#start-with-windows)).
 4. All visible application windows are tiled immediately.
 5. Double click the tray icon to open the **settings window**. Quit with
    `Ctrl+Alt+Shift+Q` or via the tray menu (right click) → *Exit*.
@@ -285,7 +286,8 @@ Double click the TilingWM tray icon (or right click → *Settings...*) to open
 the settings window. It has four tabs:
 
 - **General** – gaps, re-layout delays, restore on exit, debug logging,
-  log file, border colours and the monitor of new windows
+  log file, border colours, the monitor of new windows and *Start TilingWM
+  with Windows*
 - **Layout** – layout at startup, main area share and windows in the main area
 - **Hotkeys** – the key combination of every action, shown readably
   (`Ctrl+Alt+Left`) and changed by pressing the new combination
@@ -312,6 +314,26 @@ The tray menu (right click) offers:
 | *Reload settings* | Re-read `TilingWM.ini` after editing it in a text editor      |
 | *Retile*          | Rescan all windows and re-apply the layout                    |
 | *Exit*            | Quit TilingWM                                                 |
+
+## Start with Windows
+
+Check *Start TilingWM with Windows* in the settings window (*General* tab)
+and click *Save* or *Apply*: TilingWM creates the shortcut `TilingWM.lnk` in
+your Startup folder (`shell:startup`), so it starts when you sign in.
+Unchecking deletes the shortcut again. This needs no admin rights and writes
+nothing to the registry; the setting is not stored in `TilingWM.ini`, the
+checkbox simply shows whether the shortcut exists.
+
+- On the very first start (no `TilingWM.ini` yet) TilingWM asks once whether
+  it should start with Windows. It is off unless you answer *Yes*.
+- If you move the TilingWM folder, the shortcut still starts the old copy;
+  the settings window then shows a note. Uncheck and check the box again and
+  click *Save* to point it to the current copy. Saving the settings without
+  touching the checkbox never changes the shortcut.
+- To remove TilingWM, uncheck the box first, or delete `TilingWM.lnk` from
+  `shell:startup` afterwards.
+- If you disable TilingWM in Task Manager → *Startup apps*, Windows keeps the
+  shortcut but does not run it; the checkbox still shows it as checked.
 
 ## Configuration (`TilingWM.ini`)
 
@@ -404,6 +426,7 @@ lib/
   Log.au3             logging (console / file)
   Win32.au3           thin DllCall wrappers (user32, dwmapi, kernel32)
   Config.au3          INI reading, defaults, default file creation
+  Autostart.au3       start with Windows (shortcut in shell:startup)
   EventQueue.au3      ring buffer between callbacks and the main loop
   WindowModel.au3     window dictionary + order array            (detection)
   Filter.au3          tileability filter + rules                 (detection)

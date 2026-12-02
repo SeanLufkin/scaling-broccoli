@@ -4,7 +4,8 @@
 ; Settings window: shows and edits everything from TilingWM.ini.
 ;
 ;   General  - gaps, debounce timing, restore on exit, logging,
-;              border colours of the active / other windows
+;              border colours of the active / other windows, start with
+;              Windows (a shortcut in the Startup folder, see Autostart.au3)
 ;   Layout   - layout at startup, default main area share and window count
 ;   Hotkeys  - key combination per action, recorded by pressing it
 ;   Rules    - list of float / tile / ignore rules (order matters), plus
@@ -50,6 +51,12 @@ Global $g_idSetActiveColor = 0, $g_idSetActivePreview = 0, $g_idSetActivePick = 
 Global $g_idSetInactiveColor = 0, $g_idSetInactivePreview = 0, $g_idSetInactivePick = 0
 Global $g_idSetBorderWidth = 0
 Global $g_idSetMasterRatio = 0, $g_idSetMasterCount = 0
+; Start with Windows (issue #11): not stored in the INI; the state is the
+; shortcut. Only a click on the checkbox makes Save change the shortcut.
+Global $g_idSetAutostart = 0, $g_idSetAutostartNote = 0, $g_bSetAutostartTouched = False
+
+; First-start question about autostart (non-modal, issue #11)
+Global $g_hAskAutostartGui = 0
 
 ; Hotkeys tab: per entry of $g_aHotkeys a button that shows the combination
 ; (click it, then press the keys), a "Clear" button and the value in
@@ -111,7 +118,7 @@ Func _Settings_Open()
     GUICtrlSetTip($idOpenIni, "Open TilingWM.ini in the default text editor")
     Local $idDefaults = GUICtrlCreateButton("Defaults", __Settings_Px(116), __Settings_Px(648), __Settings_Px(80), __Settings_Px(28))
     GUICtrlSetOnEvent($idDefaults, "_Settings_OnDefaults")
-    GUICtrlSetTip($idDefaults, "Reset General, Layout and Hotkeys to their default values (rules stay unchanged)")
+    GUICtrlSetTip($idDefaults, "Reset General, Layout and Hotkeys to their default values (rules and autostart stay unchanged)")
     Local $idSave = GUICtrlCreateButton("Save", __Settings_Px(246), __Settings_Px(648), __Settings_Px(78), __Settings_Px(28))
     GUICtrlSetOnEvent($idSave, "_Settings_OnSave")
     GUICtrlSetTip($idSave, "Save and apply the settings, then close the window")
@@ -181,6 +188,13 @@ Func _Settings_CreateGeneralTab()
             $iLabelX, __Settings_Px(450), __Settings_Px(440), __Settings_Px(20))
     GUICtrlSetTip($g_idSetNewWindowFocused, "Windows that open while TilingWM runs go to the monitor of the last active tiled window. " & _
             "Off = where the application opens them.")
+
+    ; Start with Windows (issue #11)
+    $g_idSetAutostart = GUICtrlCreateCheckbox("Start TilingWM with Windows", $iLabelX, __Settings_Px(486), __Settings_Px(440), __Settings_Px(20))
+    GUICtrlSetOnEvent($g_idSetAutostart, "_Settings_OnAutostartClick")
+    GUICtrlSetTip($g_idSetAutostart, "Creates the shortcut " & $AUTOSTART_LINK_NAME & " in your Startup folder (shell:startup); " & _
+            "unchecking deletes it. No admin rights or registry entries needed.")
+    $g_idSetAutostartNote = GUICtrlCreateLabel("", $iLabelX, __Settings_Px(510), __Settings_Px(450), __Settings_Px(34))
 EndFunc   ;==>_Settings_CreateGeneralTab
 
 ; Layout tab (issue #4): layout at startup and the default split parameters.
@@ -314,6 +328,7 @@ Func _Settings_LoadCurrentValues()
     GUICtrlSetData($g_idSetMasterCount, $g_iMasterCount)
 
     GUICtrlSetState($g_idSetNewWindowFocused, ($g_sNewWindowMonitor = $CFG_NEWWINDOW_FOCUSED ? $GUI_CHECKED : $GUI_UNCHECKED))
+    _Settings_LoadAutostart()
     _Settings_SetGeneral($g_iGap, $g_iOuterGap, $g_iDebounceMs, $g_iDebounceMaxMs, $g_bRestoreOnExit, $g_bDebug, $g_sLogFileSetting, _
             $g_sActiveBorderColor, $g_sInactiveBorderColor, $g_iBorderWidth)
     For $i = 0 To UBound($g_aHotkeys) - 1
@@ -333,6 +348,27 @@ Func _Settings_LoadCurrentValues()
     _Settings_RefreshWindowList()
     _Settings_SetStatus("", $SET_INFO_COLOR)
 EndFunc   ;==>_Settings_LoadCurrentValues
+
+; Shows whether the autostart shortcut exists, and a note if it starts
+; another copy of TilingWM (e.g. after moving the folder).
+Func _Settings_LoadAutostart()
+    Local $bEnabled = _Autostart_IsEnabled()
+    GUICtrlSetState($g_idSetAutostart, ($bEnabled ? $GUI_CHECKED : $GUI_UNCHECKED))
+    $g_bSetAutostartTouched = False
+    Local $sNote = ""
+    If $bEnabled And Not _Autostart_PointsHere() Then
+        $sNote = "The shortcut starts another copy: " & _Autostart_Target() & _
+                ". Uncheck and check the box, then Save, to start this copy."
+    EndIf
+    GUICtrlSetColor($g_idSetAutostartNote, $SET_ERROR_COLOR)
+    GUICtrlSetData($g_idSetAutostartNote, $sNote)
+EndFunc   ;==>_Settings_LoadAutostart
+
+Func _Settings_OnAutostartClick()
+    $g_bSetAutostartTouched = True
+    _Settings_SetStatus("Click Save or Apply to " & _
+            (BitAND(GUICtrlRead($g_idSetAutostart), $GUI_CHECKED) ? "create" : "delete") & " the autostart shortcut.", $SET_INFO_COLOR)
+EndFunc   ;==>_Settings_OnAutostartClick
 
 Func _Settings_SetGeneral($iGap, $iOuterGap, $iDebounce, $iDebounceMax, $bRestoreOnExit, $bDebug, $sLogFile, $sActiveColor, $sInactiveColor, $iBorderWidth)
     GUICtrlSetData($g_idSetGap, $iGap)
@@ -587,7 +623,7 @@ Func _Settings_OnDefaults()
     For $i = 0 To UBound($CFG_HOTKEY_DEFAULTS) - 1
         _Settings_SetHotkey($i, $CFG_HOTKEY_DEFAULTS[$i][1])
     Next
-    _Settings_SetStatus("Defaults loaded for General, Layout and Hotkeys (rules unchanged). Click Save or Apply.", $SET_INFO_COLOR)
+    _Settings_SetStatus("Defaults loaded for General, Layout and Hotkeys (rules and autostart unchanged). Click Save or Apply.", $SET_INFO_COLOR)
 EndFunc   ;==>_Settings_OnDefaults
 
 ; A colour field was edited (fires on Enter or when the field loses focus).
@@ -690,6 +726,13 @@ Func _Settings_SaveAndApply()
     If Not _Config_Save($oGeneral, $aHotkeys, $g_aSetRules, $g_iSetRuleCount) Then
         _Settings_SetStatus("Could not write " & $g_sConfigFile & " (file read-only?).", $SET_ERROR_COLOR)
         Return False
+    EndIf
+    ; Autostart: only when the checkbox was clicked, so saving from another
+    ; copy of TilingWM does not silently redirect the shortcut.
+    If $g_bSetAutostartTouched Then
+        _Queue_PushCommand(0, (BitAND(GUICtrlRead($g_idSetAutostart), $GUI_CHECKED) ? "EnableAutostart" : "DisableAutostart"))
+        $g_bSetAutostartTouched = False
+        GUICtrlSetData($g_idSetAutostartNote, "")
     EndIf
     _Queue_PushCommand(0, "ReloadConfig") ; applied by the main loop
     Return True
@@ -874,6 +917,45 @@ Func _Settings_ApplyRecorded($iRow, $iVk, $bCtrl, $bAlt, $bShift, $bWin)
         _Settings_SetStatus("""" & $g_aHotkeys[$iRow][2] & """: " & $sText & ". Click Save or Apply.", $SET_INFO_COLOR)
     EndIf
 EndFunc   ;==>_Settings_ApplyRecorded
+
+; =============================================================================
+; First-start question about autostart (issue #11)
+; =============================================================================
+
+; Asks once, after the first start, whether TilingWM should start with
+; Windows. Non-modal (tiling keeps working); the answer only pushes a command.
+Func _Settings_AskAutostart()
+    If $g_hAskAutostartGui <> 0 Then Return
+    $g_fSettingsScale = _Settings_GetDpiScale()
+    $g_hAskAutostartGui = GUICreate("TilingWM", __Settings_Px(420), __Settings_Px(150), -1, -1, -1, 0x00000008) ; WS_EX_TOPMOST
+    GUISetOnEvent($GUI_EVENT_CLOSE, "_Settings_OnAskAutostartNo", $g_hAskAutostartGui)
+    GUICtrlCreateLabel("Start TilingWM automatically when you sign in to Windows?" & @CRLF & @CRLF & _
+            "You can change this at any time in the settings window (double click the tray icon, " & _
+            "General tab, 'Start TilingWM with Windows').", __Settings_Px(16), __Settings_Px(14), __Settings_Px(388), __Settings_Px(80))
+    Local $idYes = GUICtrlCreateButton("Yes", __Settings_Px(220), __Settings_Px(108), __Settings_Px(88), __Settings_Px(28))
+    GUICtrlSetOnEvent($idYes, "_Settings_OnAskAutostartYes")
+    Local $idNo = GUICtrlCreateButton("No", __Settings_Px(316), __Settings_Px(108), __Settings_Px(88), __Settings_Px(28))
+    GUICtrlSetOnEvent($idNo, "_Settings_OnAskAutostartNo")
+    GUICtrlSetState($idNo, $GUI_DEFBUTTON)
+    GUISetState(@SW_SHOW, $g_hAskAutostartGui)
+    _LogInfo("First start: asking whether to start TilingWM with Windows.")
+EndFunc   ;==>_Settings_AskAutostart
+
+Func _Settings_OnAskAutostartYes()
+    _Settings_CloseAskAutostart()
+    _Queue_PushCommand(0, "EnableAutostart") ; done by the main loop
+EndFunc   ;==>_Settings_OnAskAutostartYes
+
+Func _Settings_OnAskAutostartNo()
+    _Settings_CloseAskAutostart()
+    _LogInfo("Autostart not enabled (first-start question answered with No).")
+EndFunc   ;==>_Settings_OnAskAutostartNo
+
+Func _Settings_CloseAskAutostart()
+    If $g_hAskAutostartGui = 0 Then Return
+    GUIDelete($g_hAskAutostartGui)
+    $g_hAskAutostartGui = 0
+EndFunc   ;==>_Settings_CloseAskAutostart
 
 ; =============================================================================
 ; Helpers

@@ -37,11 +37,12 @@ Opt("GUIOnEventMode", 1)   ; settings window runs in event mode (non-modal)
 #include "lib\Core.au3"
 #include "lib\Commands.au3"
 #include "lib\Hooks.au3"
+#include "lib\Autostart.au3"
 #include "lib\SettingsGui.au3"
 #include "lib\Tray.au3"
 
 Global Const $APP_NAME = "TilingWM"
-Global Const $APP_VERSION = "0.13.0"
+Global Const $APP_VERSION = "0.14.0"
 
 _Main()
 
@@ -54,6 +55,8 @@ Func _Main()
     ; Physical pixel coordinates everywhere - must happen before any GUI exists.
     Local $bDpiAware = _W32_EnableDpiAwareness()
 
+    ; No TilingWM.ini yet = first start: ask once about autostart (issue #11).
+    Local $bFirstStart = Not FileExists($g_sConfigFile)
     _Config_Load()
     _LogInfo($APP_NAME & " " & $APP_VERSION & " starting (" & (@AutoItX64 ? "64" : "32") & "-bit AutoIt " & @AutoItVersion & ").")
     If Not @AutoItX64 Then _LogWarn("Running as 32-bit process; 64-bit AutoIt is recommended.")
@@ -77,6 +80,15 @@ Func _Main()
     ; Capture the current state once, then react to events only.
     _Core_FullRescan()
     _Core_Relayout()
+    If _Autostart_IsEnabled() Then
+        If _Autostart_PointsHere() Then
+            _LogInfo("Autostart is enabled (" & _Autostart_ShortcutPath() & ").")
+        Else
+            _LogWarn("The autostart shortcut starts another copy: " & _Autostart_Target() & _
+                    ". Check 'Start TilingWM with Windows' again in the settings window to start this copy.")
+        EndIf
+    EndIf
+    If $bFirstStart And Not _Autostart_IsEnabled() Then _Settings_AskAutostart() ; non-modal, tiling goes on
     _LogInfo("Running. Double click the tray icon for settings; quit with the Quit hotkey or the tray menu.")
 
     While $g_bRunning

@@ -213,6 +213,17 @@ Func _Cmd_ReloadConfig($hWnd)
     _Core_RefreshAllBorders() ; border colours may have changed
 EndFunc   ;==>_Cmd_ReloadConfig
 
+; Start TilingWM with Windows (settings window, first-start question; issue #11).
+Func _Cmd_EnableAutostart($hWnd)
+    #forceref $hWnd
+    If Not _Autostart_Enable() Then TrayTip("TilingWM", "Could not create the autostart shortcut. See the log for details.", 10, 2)
+EndFunc   ;==>_Cmd_EnableAutostart
+
+Func _Cmd_DisableAutostart($hWnd)
+    #forceref $hWnd
+    If Not _Autostart_Disable() Then TrayTip("TilingWM", "Could not delete the autostart shortcut. See the log for details.", 10, 2)
+EndFunc   ;==>_Cmd_DisableAutostart
+
 Func _Cmd_Quit($hWnd)
     #forceref $hWnd
     _LogInfo("Quit requested.")
