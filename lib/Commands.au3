@@ -164,6 +164,10 @@ Func _Cmd_CancelPreselect($hWnd)
     _LogInfo("Preselection cancelled.")
 EndFunc   ;==>_Cmd_CancelPreselect
 
+Func _Cmd_MoveToPreselection($hWnd)
+    If _Core_MoveToPreselection($hWnd) Then _Core_Relayout()
+EndFunc   ;==>_Cmd_MoveToPreselection
+
 Func _Cmd_ToggleSplit($hWnd)
     _Core_ToggleSplit($hWnd)
 EndFunc   ;==>_Cmd_ToggleSplit

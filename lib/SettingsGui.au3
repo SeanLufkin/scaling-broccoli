@@ -85,28 +85,28 @@ Func _Settings_Open()
     EndIf
 
     $g_fSettingsScale = _Settings_GetDpiScale()
-    $g_hSettingsGui = GUICreate("TilingWM Settings", __Settings_Px(500), __Settings_Px(664))
+    $g_hSettingsGui = GUICreate("TilingWM Settings", __Settings_Px(500), __Settings_Px(686))
     GUISetOnEvent($GUI_EVENT_CLOSE, "_Settings_OnCancel", $g_hSettingsGui)
 
-    GUICtrlCreateTab(__Settings_Px(8), __Settings_Px(8), __Settings_Px(484), __Settings_Px(586))
+    GUICtrlCreateTab(__Settings_Px(8), __Settings_Px(8), __Settings_Px(484), __Settings_Px(608))
     _Settings_CreateGeneralTab()
     _Settings_CreateLayoutTab()
     _Settings_CreateHotkeysTab()
     _Settings_CreateRulesTab()
     GUICtrlCreateTabItem("") ; end of tab definitions
 
-    $g_idSetStatus = GUICtrlCreateLabel("", __Settings_Px(8), __Settings_Px(596), __Settings_Px(484), __Settings_Px(28)) ; two lines
+    $g_idSetStatus = GUICtrlCreateLabel("", __Settings_Px(8), __Settings_Px(618), __Settings_Px(484), __Settings_Px(28)) ; two lines
 
-    Local $idOpenIni = GUICtrlCreateButton("Open INI file", __Settings_Px(8), __Settings_Px(626), __Settings_Px(100), __Settings_Px(28))
+    Local $idOpenIni = GUICtrlCreateButton("Open INI file", __Settings_Px(8), __Settings_Px(648), __Settings_Px(100), __Settings_Px(28))
     GUICtrlSetOnEvent($idOpenIni, "_Settings_OnOpenIni")
     GUICtrlSetTip($idOpenIni, "Open TilingWM.ini in the default text editor")
-    Local $idDefaults = GUICtrlCreateButton("Defaults", __Settings_Px(116), __Settings_Px(626), __Settings_Px(80), __Settings_Px(28))
+    Local $idDefaults = GUICtrlCreateButton("Defaults", __Settings_Px(116), __Settings_Px(648), __Settings_Px(80), __Settings_Px(28))
     GUICtrlSetOnEvent($idDefaults, "_Settings_OnDefaults")
     GUICtrlSetTip($idDefaults, "Reset General, Layout and Hotkeys to their default values (rules stay unchanged)")
-    Local $idSave = GUICtrlCreateButton("Save", __Settings_Px(330), __Settings_Px(626), __Settings_Px(78), __Settings_Px(28))
+    Local $idSave = GUICtrlCreateButton("Save", __Settings_Px(330), __Settings_Px(648), __Settings_Px(78), __Settings_Px(28))
     GUICtrlSetOnEvent($idSave, "_Settings_OnSave")
     GUICtrlSetState($idSave, $GUI_DEFBUTTON)
-    Local $idCancel = GUICtrlCreateButton("Cancel", __Settings_Px(414), __Settings_Px(626), __Settings_Px(78), __Settings_Px(28))
+    Local $idCancel = GUICtrlCreateButton("Cancel", __Settings_Px(414), __Settings_Px(648), __Settings_Px(78), __Settings_Px(28))
     GUICtrlSetOnEvent($idCancel, "_Settings_OnCancel")
 
     _Settings_LoadCurrentValues()

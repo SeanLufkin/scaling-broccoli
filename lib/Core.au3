@@ -882,6 +882,43 @@ Func _Core_Preselect($hWnd, $sSide)
     _LogInfo("Preselection: the next window goes " & $sSide & " of " & _Core_Describe($hWnd))
 EndFunc   ;==>_Core_Preselect
 
+; True if $hWnd is the preselected window (manual layout).
+Func _Core_IsPreselected($hWnd)
+    Return $g_sPreselKey <> "" And Not _Core_IsNullHandle($hWnd) And _Model_Key($hWnd) = $g_sPreselKey And _Core_IsManual()
+EndFunc   ;==>_Core_IsPreselected
+
+; -----------------------------------------------------------------------------
+; Moves an existing tiled window into the preselected area (MoveToPreselection
+; hotkey, or dropping it onto the preselected window), also from another
+; monitor. Its old place is given to its neighbour; the preselection is used up.
+; Does not relayout (callers do).
+; -----------------------------------------------------------------------------
+Func _Core_MoveToPreselection($hWnd)
+    If $g_sPreselKey = "" Or Not _Core_IsManual() Then
+        _LogInfo("Move to preselection: there is no preselection (Ctrl+Alt+H / Ctrl+Alt+V in the layout 'manual').")
+        Return False
+    EndIf
+    Local $hPresel = _Model_KeyToHwnd($g_sPreselKey)
+    If Not _Model_IsTiled($hWnd) Or _Model_Key($hWnd) = $g_sPreselKey Or Not _Model_IsTiled($hPresel) Then
+        _LogDebug("Move to preselection: the window is not tiled or is the preselected window itself.")
+        Return False
+    EndIf
+    ; Take the window out of its tree; the next layout pass inserts it at
+    ; the preselected window (see _Core_ManualInsertTarget).
+    Local $sOldMonitor = _Model_Get($hWnd, "Monitor"), $sNewMonitor = _Model_Get($hPresel, "Monitor")
+    Local $aParams = _Core_GetParams($sOldMonitor), $aTree = $aParams[$LAYOUT_P_TREE]
+    If _Tree_Remove($aTree, _Model_Key($hWnd)) Then
+        $aParams[$LAYOUT_P_TREE] = $aTree
+        _Core_SetParams($sOldMonitor, $aParams)
+    EndIf
+    _Model_Set($hWnd, "ManualTarget", $g_sPreselKey)
+    _Model_Set($hWnd, "ManualSide", $g_sPreselSide)
+    _LogInfo("Moved " & $g_sPreselSide & " of the preselected window: " & _Core_Describe($hWnd))
+    _Core_ClearPreselect()
+    If $sNewMonitor <> $sOldMonitor Then _Core_MoveToMonitor($hWnd, _WorkArea_IndexOfId($sNewMonitor))
+    Return True
+EndFunc   ;==>_Core_MoveToPreselection
+
 ; Removes the preselection and its colour (no log; callers log the reason).
 Func _Core_ClearPreselect()
     If $g_sPreselKey = "" Then Return
@@ -1116,7 +1153,9 @@ Func _Core_OnDragEnd($hWnd)
             ; or join that monitor (at the end of its order). A size change is
             ; no resize here: moving to a monitor with another scaling resizes
             ; many windows.
-            If Not _Core_IsNullHandle($hTarget) Then
+            If _Core_IsPreselected($hTarget) Then
+                _Core_MoveToPreselection($hWnd)
+            ElseIf Not _Core_IsNullHandle($hTarget) Then
                 If _Core_SwapWindows($hWnd, $hTarget) Then _LogInfo("Swapped " & _Core_Describe($hWnd) & " with " & _Core_Describe($hTarget))
             Else
                 _Core_MoveToMonitor($hWnd, $iDropMonitor)
@@ -1129,6 +1168,8 @@ Func _Core_OnDragEnd($hWnd)
                     (Abs($aRect[2] - _Model_Get($hWnd, "DragStartW", 0)) > 2 Or Abs($aRect[3] - _Model_Get($hWnd, "DragStartH", 0)) > 2)
             If $bResized Then
                 _Core_ApplyMouseResize($hWnd)
+            ElseIf _Core_IsPreselected($hTarget) Then
+                _Core_MoveToPreselection($hWnd)
             ElseIf Not _Core_IsNullHandle($hTarget) Then
                 If _Core_SwapWindows($hWnd, $hTarget) Then _LogInfo("Swapped " & _Core_Describe($hWnd) & " with " & _Core_Describe($hTarget))
             EndIf

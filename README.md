@@ -57,6 +57,7 @@ you want to tile those windows too.
 | `Ctrl+Alt+H`         | `PreselectRight` | `manual` layout: the next window goes to the right of the active one |
 | `Ctrl+Alt+V`         | `PreselectDown`  | `manual` layout: the next window goes below the active one     |
 | `Ctrl+Alt+Esc`       | `CancelPreselect`| `manual` layout: cancel the preselection                       |
+| `Ctrl+Alt+P`         | `MoveToPreselection` | `manual` layout: move the active window into the preselected area |
 | `Ctrl+Alt+T`         | `ToggleSplit` | `manual` layout: turn the split next to the active window (side by side / on top of each other) |
 | `Ctrl+Alt+R`         | `Retile`      | Rescan all windows, retry unmovable ones, re-apply the layout   |
 | `Ctrl+Alt+D`         | `DumpState`   | Write the internal state to the log (debugging)                 |
@@ -145,6 +146,15 @@ direction:
 3. Open the new window: it takes that half.
 
 Pressing the same hotkey again or `Ctrl+Alt+Esc` cancels the preselection.
+A new window goes to the preselected area even if its application opens it
+on another monitor (it may show up there for a moment).
+
+**Existing windows** can be put into the preselected area as well, also from
+another monitor: activate the window and press `Ctrl+Alt+P`, or drag it with
+the mouse and drop it onto the preselected window (without a preselection,
+dropping onto a window swaps the two as usual). Its old place goes to its
+neighbour.
+
 Without a preselection the active window is split along its longer side: a
 window wider than high (or square) to the right, a higher one downwards
 (windows that are open when TilingWM starts are arranged the same way, each
