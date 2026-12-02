@@ -103,8 +103,12 @@ Func _Settings_Open()
     Local $idDefaults = GUICtrlCreateButton("Defaults", __Settings_Px(116), __Settings_Px(648), __Settings_Px(80), __Settings_Px(28))
     GUICtrlSetOnEvent($idDefaults, "_Settings_OnDefaults")
     GUICtrlSetTip($idDefaults, "Reset General, Layout and Hotkeys to their default values (rules stay unchanged)")
-    Local $idSave = GUICtrlCreateButton("Save", __Settings_Px(330), __Settings_Px(648), __Settings_Px(78), __Settings_Px(28))
+    Local $idSave = GUICtrlCreateButton("Save", __Settings_Px(246), __Settings_Px(648), __Settings_Px(78), __Settings_Px(28))
     GUICtrlSetOnEvent($idSave, "_Settings_OnSave")
+    GUICtrlSetTip($idSave, "Save and apply the settings, then close the window")
+    Local $idApply = GUICtrlCreateButton("Apply", __Settings_Px(330), __Settings_Px(648), __Settings_Px(78), __Settings_Px(28))
+    GUICtrlSetOnEvent($idApply, "_Settings_OnApply")
+    GUICtrlSetTip($idApply, "Save and apply the settings, keep the window open")
     GUICtrlSetState($idSave, $GUI_DEFBUTTON)
     Local $idCancel = GUICtrlCreateButton("Cancel", __Settings_Px(414), __Settings_Px(648), __Settings_Px(78), __Settings_Px(28))
     GUICtrlSetOnEvent($idCancel, "_Settings_OnCancel")
@@ -401,7 +405,7 @@ Func _Settings_OnRuleAdd()
     Next
     $g_iSetRuleCount += 1
     _Settings_RefreshRuleList($g_iSetRuleCount - 1)
-    _Settings_SetStatus("Rule added. Click Save to apply.", $SET_INFO_COLOR)
+    _Settings_SetStatus("Rule added. Click Save or Apply.", $SET_INFO_COLOR)
 EndFunc   ;==>_Settings_OnRuleAdd
 
 Func _Settings_OnRuleUpdate()
@@ -416,7 +420,7 @@ Func _Settings_OnRuleUpdate()
         $g_aSetRules[$iIndex][$j] = $aRule[$j]
     Next
     _Settings_RefreshRuleList($iIndex)
-    _Settings_SetStatus("Rule updated. Click Save to apply.", $SET_INFO_COLOR)
+    _Settings_SetStatus("Rule updated. Click Save or Apply.", $SET_INFO_COLOR)
 EndFunc   ;==>_Settings_OnRuleUpdate
 
 Func _Settings_OnRuleRemove()
@@ -432,7 +436,7 @@ Func _Settings_OnRuleRemove()
     Next
     $g_iSetRuleCount -= 1
     _Settings_RefreshRuleList(_Settings_Min($iIndex, $g_iSetRuleCount - 1))
-    _Settings_SetStatus("Rule removed. Click Save to apply.", $SET_INFO_COLOR)
+    _Settings_SetStatus("Rule removed. Click Save or Apply.", $SET_INFO_COLOR)
 EndFunc   ;==>_Settings_OnRuleRemove
 
 Func _Settings_OnRuleUp()
@@ -454,7 +458,7 @@ Func _Settings_MoveRule($iDirection)
         $g_aSetRules[$iTarget][$j] = $sTemp
     Next
     _Settings_RefreshRuleList($iTarget)
-    _Settings_SetStatus("Rule order changed. Click Save to apply.", $SET_INFO_COLOR)
+    _Settings_SetStatus("Rule order changed. Click Save or Apply.", $SET_INFO_COLOR)
 EndFunc   ;==>_Settings_MoveRule
 
 ; =============================================================================
@@ -473,7 +477,7 @@ Func _Settings_OnDefaults()
     For $i = 0 To UBound($CFG_HOTKEY_DEFAULTS) - 1
         _Settings_SetHotkey($i, $CFG_HOTKEY_DEFAULTS[$i][1])
     Next
-    _Settings_SetStatus("Defaults loaded for General, Layout and Hotkeys (rules unchanged). Click Save to apply.", $SET_INFO_COLOR)
+    _Settings_SetStatus("Defaults loaded for General, Layout and Hotkeys (rules unchanged). Click Save or Apply.", $SET_INFO_COLOR)
 EndFunc   ;==>_Settings_OnDefaults
 
 ; A colour field was edited (fires on Enter or when the field loses focus).
@@ -494,7 +498,7 @@ Func _Settings_OnPickColor()
     If @error Then Return
     GUICtrlSetData($idInput, $sPicked)
     _Settings_UpdateColorPreviews()
-    _Settings_SetStatus("Colour selected. Click Save to apply.", $SET_INFO_COLOR)
+    _Settings_SetStatus("Colour selected. Click Save or Apply.", $SET_INFO_COLOR)
 EndFunc   ;==>_Settings_OnPickColor
 
 Func _Settings_OnOpenIni()
@@ -507,10 +511,20 @@ Func _Settings_OnCancel()
     _Settings_Close()
 EndFunc   ;==>_Settings_OnCancel
 
+Func _Settings_OnSave()
+    If _Settings_SaveAndApply() Then _Settings_Close()
+EndFunc   ;==>_Settings_OnSave
+
+; Like Save, but the window stays open.
+Func _Settings_OnApply()
+    If _Settings_SaveAndApply() Then _Settings_SetStatus("Settings saved and applied.", $SET_INFO_COLOR)
+EndFunc   ;==>_Settings_OnApply
+
 ; -----------------------------------------------------------------------------
 ; Validates all fields, writes the INI file and lets the main loop apply it.
+; Returns False (with the reason in the status line) if nothing was saved.
 ; -----------------------------------------------------------------------------
-Func _Settings_OnSave()
+Func _Settings_SaveAndApply()
     Local $sError = ""
     $sError &= _Settings_CheckNumber($g_idSetGap, "Gap between windows", $CFG_MIN_GAP, $CFG_MAX_GAP)
     $sError &= _Settings_CheckNumber($g_idSetOuterGap, "Gap to the screen edge", $CFG_MIN_OUTERGAP, $CFG_MAX_OUTERGAP)
@@ -544,7 +558,7 @@ Func _Settings_OnSave()
 
     If $sError <> "" Then
         _Settings_SetStatus($sError, $SET_ERROR_COLOR)
-        Return
+        Return False
     EndIf
 
     Local $oGeneral = ObjCreate("Scripting.Dictionary")
@@ -565,11 +579,11 @@ Func _Settings_OnSave()
 
     If Not _Config_Save($oGeneral, $aHotkeys, $g_aSetRules, $g_iSetRuleCount) Then
         _Settings_SetStatus("Could not write " & $g_sConfigFile & " (file read-only?).", $SET_ERROR_COLOR)
-        Return
+        Return False
     EndIf
     _Queue_PushCommand(0, "ReloadConfig") ; applied by the main loop
-    _Settings_Close()
-EndFunc   ;==>_Settings_OnSave
+    Return True
+EndFunc   ;==>_Settings_SaveAndApply
 
 ; Returns "" if the input holds a valid number, otherwise an error text.
 Func _Settings_CheckNumber($idInput, $sName, $iMin, $iMax)
@@ -615,7 +629,7 @@ Func _Settings_OnHotkeyClear()
     If $iRow < 0 Then Return
     _Settings_StopRecording()
     _Settings_SetHotkey($iRow, "")
-    _Settings_SetStatus("""" & $g_aHotkeys[$iRow][2] & """ has no hotkey now. Click Save to apply.", $SET_INFO_COLOR)
+    _Settings_SetStatus("""" & $g_aHotkeys[$iRow][2] & """ has no hotkey now. Click Save or Apply.", $SET_INFO_COLOR)
 EndFunc   ;==>_Settings_OnHotkeyClear
 
 ; Installs the keyboard hook for a row. Returns False if that failed.
@@ -714,7 +728,7 @@ Func _Settings_ApplyRecorded($iRow, $iVk, $bCtrl, $bAlt, $bShift, $bWin)
     EndIf
     If $bNoModifier And ($iVk = 0x08 Or $iVk = 0x2E) Then ; Backspace, Del
         _Settings_SetHotkey($iRow, "")
-        _Settings_SetStatus("""" & $g_aHotkeys[$iRow][2] & """ has no hotkey now. Click Save to apply.", $SET_INFO_COLOR)
+        _Settings_SetStatus("""" & $g_aHotkeys[$iRow][2] & """ has no hotkey now. Click Save or Apply.", $SET_INFO_COLOR)
         Return
     EndIf
     Local $sHotkey = _Hotkey_FromKey($iVk, $bCtrl, $bAlt, $bShift, $bWin, _W32_VkToChar($iVk))
@@ -747,7 +761,7 @@ Func _Settings_ApplyRecorded($iRow, $iVk, $bCtrl, $bAlt, $bShift, $bWin)
     If $sWarning <> "" Then
         _Settings_SetStatus($sWarning, $SET_ERROR_COLOR)
     Else
-        _Settings_SetStatus("""" & $g_aHotkeys[$iRow][2] & """: " & $sText & ". Click Save to apply.", $SET_INFO_COLOR)
+        _Settings_SetStatus("""" & $g_aHotkeys[$iRow][2] & """: " & $sText & ". Click Save or Apply.", $SET_INFO_COLOR)
     EndIf
 EndFunc   ;==>_Settings_ApplyRecorded
 

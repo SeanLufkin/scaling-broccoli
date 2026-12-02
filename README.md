@@ -290,8 +290,9 @@ the settings window. It has three tabs:
   (`Ctrl+Alt+Left`) and changed by pressing the new combination
 - **Rules** – add, change, remove and reorder rules (first match wins)
 
-*Save* validates the input, writes `TilingWM.ini` and applies the changes
-immediately, without restarting TilingWM. Changed rules also apply to windows
+*Save* and *Apply* validate the input, write `TilingWM.ini` and apply the
+changes immediately, without restarting TilingWM; *Save* then closes the
+window, *Apply* keeps it open. Changed rules also apply to windows
 that are already open (except windows you toggled manually). *Defaults* resets
 the General and Hotkeys tabs, *Open INI file* opens the file in your text
 editor.
