@@ -1199,7 +1199,7 @@ Func _Core_MoveDirection($hWnd, $sDirection)
         Return
     EndIf
     Local $iMonitor = -1
-    Local $iTarget = _Core_FindDirectionalTarget($iSource, $sDirection, $iMonitor)
+    Local $iTarget = _Core_FindDirectionalTarget($iSource, $sDirection, $iMonitor, True)
     If $iMonitor < 0 Then
         _LogDebug("Move " & $sDirection & ": no window or monitor in that direction.")
         Return
@@ -1259,15 +1259,27 @@ EndFunc   ;==>_Core_FindInsertBefore
 ;   Returns   the tile index, or -1 (nothing found or the monitor is empty)
 ;   $iMonitor the monitor index of the target, or -1 if there is no monitor
 ;             in that direction
+; With $bStopAtEmpty (moving windows), an empty neighbouring monitor is the
+; target (-1 with $iMonitor set) instead of a tile beyond it.
 ; -----------------------------------------------------------------------------
-Func _Core_FindDirectionalTarget($iSource, $sDirection, ByRef $iMonitor)
+Func _Core_FindDirectionalTarget($iSource, $sDirection, ByRef $iMonitor, $bStopAtEmpty = False)
     $iMonitor = -1
+    Local $iSourceMonitor = $g_aLastTiles[$iSource][5]
+    Local $iNextMonitor = _Layout_FindNeighbor(_WorkArea_MonitorRects(), _WorkArea_Count(), $iSourceMonitor, $sDirection)
     Local $iTarget = _Layout_FindNeighbor(_Core_LastTileRects(), $g_iLastTileCount, $iSource, $sDirection)
+    ; The nearest tile may lie beyond an empty monitor (three monitors, the
+    ; middle one empty). Moving a window must stop at that monitor; the focus
+    ; may skip it.
+    If $iTarget >= 0 And $bStopAtEmpty And $g_aLastTiles[$iTarget][5] <> $iSourceMonitor _
+            And $iNextMonitor >= 0 And $g_aLastTiles[$iTarget][5] <> $iNextMonitor And _Core_MonitorTileCount($iNextMonitor) = 0 Then
+        $iMonitor = $iNextMonitor
+        Return -1
+    EndIf
     If $iTarget >= 0 Then
         $iMonitor = $g_aLastTiles[$iTarget][5]
         Return $iTarget
     EndIf
-    $iMonitor = _Layout_FindNeighbor(_WorkArea_MonitorRects(), _WorkArea_Count(), $g_aLastTiles[$iSource][5], $sDirection)
+    $iMonitor = $iNextMonitor
     If $iMonitor < 0 Then Return -1
 
     ; Tiles of the neighbouring monitor.
@@ -1286,6 +1298,15 @@ Func _Core_FindDirectionalTarget($iSource, $sDirection, ByRef $iMonitor)
     If $iEntry < 0 Then Return -1
     Return $aIndex[$iEntry]
 EndFunc   ;==>_Core_FindDirectionalTarget
+
+; Number of tiles on a monitor in the last layout pass.
+Func _Core_MonitorTileCount($iMonitor)
+    Local $iCount = 0
+    For $i = 0 To $g_iLastTileCount - 1
+        If $g_aLastTiles[$i][5] = $iMonitor Then $iCount += 1
+    Next
+    Return $iCount
+EndFunc   ;==>_Core_MonitorTileCount
 
 ; Rectangles [n][4] of the last layout pass (for _Layout_FindNeighbor).
 Func _Core_LastTileRects()
