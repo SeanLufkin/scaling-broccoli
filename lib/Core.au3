@@ -355,7 +355,7 @@ Func _Core_HandleEvent($iType, $hWnd)
             ; Presence of a window may have changed.
             If _Model_Has($hWnd) Then
                 If _Model_IsTiled($hWnd) Then _Core_RequestLayout()
-            ElseIf _Core_TryManage($hWnd) Then
+            ElseIf _Core_TryManage($hWnd, True) Then
                 _Core_RequestLayout()
             EndIf
 
@@ -386,7 +386,7 @@ Func _Core_HandleEvent($iType, $hWnd)
         Case $EVT_WINDOW_ACTIVATED, $EVT_WINDOW_REDRAW
             ; Known windows: nothing to do. Unknown windows may have become
             ; tileable in the meantime (e.g. a title was set after creation).
-            If Not _Model_Has($hWnd) And _Core_TryManage($hWnd) Then _Core_RequestLayout()
+            If Not _Model_Has($hWnd) And _Core_TryManage($hWnd, True) Then _Core_RequestLayout()
             If $iType = $EVT_WINDOW_ACTIVATED Then
                 _Core_TrackFocus()
                 _Core_UpdateFocusBorder()
@@ -406,7 +406,7 @@ EndFunc   ;==>_Core_HandleEvent
 ; Adds a window to the model if it passes the filter. Rules decide whether it
 ; starts tiled or floating. Returns True if the model changed.
 ; -----------------------------------------------------------------------------
-Func _Core_TryManage($hWnd)
+Func _Core_TryManage($hWnd, $bNewWindow = False)
     If Not IsHWnd($hWnd) Or _Model_Has($hWnd) Then Return False
     Local $sReason = _Filter_Check($hWnd)
     If $sReason <> "" Then
@@ -432,7 +432,8 @@ Func _Core_TryManage($hWnd)
     _LogInfo("Managing " & _Core_Describe($hWnd) & " as " & _Model_Get($hWnd, "State"))
     If _Model_IsTiled($hWnd) Then
         _Core_PrepareForTiling($hWnd)
-        _Core_FollowPreselection($hWnd)
+        If $bNewWindow Then _Core_FollowFocusMonitor($hWnd)
+        _Core_FollowPreselection($hWnd) ; a preselection wins
     EndIf
     _Core_InitWindowBorder($hWnd)
     Return True
@@ -784,6 +785,32 @@ Func _Core_ManualInsertTarget($hWnd, $aTree, $sLastInserted, ByRef $sSide)
     If _Tree_FindLeaf($aTree, $g_sPrevFocusKey) >= 0 Then Return $g_sPrevFocusKey
     Return ""
 EndFunc   ;==>_Core_ManualInsertTarget
+
+; -----------------------------------------------------------------------------
+; NewWindowMonitor=focused (issue #8): a window that opened while TilingWM
+; runs goes to the monitor of the last active tiled window. The new window
+; usually becomes active before it is tiled; it is not tiled yet then, so
+; $g_sFocusKey is still the window that was active before it. If no tiled
+; window was active yet, the application's choice is kept.
+; -----------------------------------------------------------------------------
+Func _Core_FollowFocusMonitor($hWnd)
+    If $g_sNewWindowMonitor <> $CFG_NEWWINDOW_FOCUSED Then Return
+    Local $aKeys[2] = [$g_sFocusKey, $g_sPrevFocusKey], $hFocus, $sMonitor = ""
+    For $i = 0 To 1
+        If $aKeys[$i] = "" Or $aKeys[$i] = _Model_Key($hWnd) Then ContinueLoop
+        $hFocus = _Model_KeyToHwnd($aKeys[$i])
+        If Not _Model_IsTiled($hFocus) Then ContinueLoop
+        $sMonitor = _Model_Get($hFocus, "Monitor")
+        ExitLoop
+    Next
+    Local $sOld = _Model_Get($hWnd, "Monitor")
+    If $sMonitor = "" Or $sMonitor = $sOld Or _WorkArea_IndexOfId($sMonitor) < 0 Then Return
+    _Model_Set($hWnd, "Monitor", $sMonitor)
+    _LogInfo("New window opened on " & $sOld & ", moved to the monitor of the active window " & $sMonitor & ": " & _Core_Describe($hWnd))
+    ; Applications often adapt their size to another scaling with a delay.
+    $g_bRecheckPending = True
+    $g_hRecheckTimer = TimerInit()
+EndFunc   ;==>_Core_FollowFocusMonitor
 
 ; -----------------------------------------------------------------------------
 ; A new tiled window goes to the monitor of the preselected window, wherever

@@ -239,15 +239,23 @@ Every monitor is tiled on its own, with its own windows and its own split;
 all monitors use the same layout and the same gaps. The primary monitor is
 not special.
 
-- A new window is tiled on the monitor it appears on.
+- **New windows** that open while TilingWM runs are tiled on the monitor of
+  the last active tiled window, wherever the application opens them (it may
+  show up on the other monitor for a moment). With a preselection in the
+  `manual` layout, the preselection's monitor wins. Windows that are already
+  open at startup stay on their monitor. To keep the application's choice,
+  switch this off in the settings window (*General* tab) or set
+  `NewWindowMonitor=application`.
 - **Mouse:** drag a window to another monitor. Released over a tile there, the
   two windows swap places (and monitors); released anywhere else on that
   monitor, the window is added to it.
 - **Keyboard:** the move hotkeys (`Ctrl+Alt+Shift+arrow keys`) move the window
   to the neighbouring monitor when there is no other window in that direction
-  on its own monitor. It lands on the side it comes from (coming from the
-  right it is placed on the right side), and the windows already there move
-  as little as possible; on an empty monitor it gets the whole monitor. The focus hotkeys work the same way.
+  on its own monitor. An empty monitor in between is not skipped. It lands on
+  the side it comes from (coming from the right it is placed on the right
+  side), and the windows already there move as little as possible; on an
+  empty monitor it gets the whole monitor. The focus hotkeys work the same
+  way, but skip empty monitors.
   There is no separate "move to next monitor" hotkey.
 - Moving a window with the Windows shortcut `Win+Shift+Left/Right` works too:
   it is tiled on the new monitor from then on.
@@ -276,8 +284,8 @@ auto-hide re-tiles all windows to the new work area automatically.
 Double click the TilingWM tray icon (or right click → *Settings...*) to open
 the settings window. It has three tabs:
 
-- **General** – layout, gaps, re-layout delays, restore on exit, debug logging,
-  log file and border colours
+- **General** – gaps, re-layout delays, restore on exit, debug logging,
+  log file, border colours and the monitor of new windows
 - **Hotkeys** – the key combination of every action, shown readably
   (`Ctrl+Alt+Left`) and changed by pressing the new combination
 - **Rules** – add, change, remove and reorder rules (first match wins)
@@ -311,6 +319,7 @@ OuterGap=8            ; pixels between tiles and the screen edge
 DebounceMs=120        ; quiet time before a burst of events triggers one re-layout
 DebounceMaxMs=500     ; maximum delay of a re-layout while events keep arriving
 RestoreOnExit=0       ; 1 = move tiled windows back to their original place on exit
+NewWindowMonitor=focused ; focused = monitor of the active window; application = where the app opens it
 Debug=0               ; 1 = verbose DEBUG logging
 LogFile=              ; e.g. TilingWM.log; only written with Debug=1
 ActiveBorderColor=#3B82F6  ; border of the active window; empty = off

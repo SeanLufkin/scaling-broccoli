@@ -7,7 +7,7 @@
 ;
 ; Sections:
 ;   [General]   Layout, Gap, OuterGap, DebounceMs, DebounceMaxMs,
-;               RestoreOnExit, Debug, LogFile, ActiveBorderColor,
+;               RestoreOnExit, NewWindowMonitor, Debug, LogFile, ActiveBorderColor,
 ;               InactiveBorderColor, BorderWidth, MasterRatio, MasterCount
 ;   [Hotkeys]   <Action>=<AutoIt HotKeySet string>
 ;   [Rule.<n>]  Process, Class, Action (float | tile | ignore)
@@ -26,6 +26,10 @@ Global Const $CFG_DEFAULT_OUTERGAP = 8, $CFG_MIN_OUTERGAP = 0, $CFG_MAX_OUTERGAP
 Global Const $CFG_DEFAULT_DEBOUNCE = 120, $CFG_MIN_DEBOUNCE = 0, $CFG_MAX_DEBOUNCE = 5000
 Global Const $CFG_DEFAULT_DEBOUNCEMAX = 500, $CFG_MIN_DEBOUNCEMAX = 0, $CFG_MAX_DEBOUNCEMAX = 10000
 Global Const $CFG_DEFAULT_RESTOREONEXIT = 0
+; Monitor of new windows: "focused" = monitor of the last active tiled window,
+; "application" = where the application opens them (issue #8).
+Global Const $CFG_NEWWINDOW_FOCUSED = "focused", $CFG_NEWWINDOW_APPLICATION = "application"
+Global Const $CFG_DEFAULT_NEWWINDOWMONITOR = $CFG_NEWWINDOW_FOCUSED
 Global Const $CFG_DEFAULT_DEBUG = 0
 Global Const $CFG_DEFAULT_LOGFILE = ""
 Global Const $CFG_DEFAULT_ACTIVEBORDER = "#3B82F6"  ; "" = no coloured border
@@ -41,6 +45,7 @@ Global $g_iOuterGap = $CFG_DEFAULT_OUTERGAP
 Global $g_iDebounceMs = $CFG_DEFAULT_DEBOUNCE
 Global $g_iDebounceMaxMs = $CFG_DEFAULT_DEBOUNCEMAX
 Global $g_bRestoreOnExit = False
+Global $g_sNewWindowMonitor = $CFG_DEFAULT_NEWWINDOWMONITOR
 Global $g_sLogFileSetting = ""   ; LogFile as written in the INI (before path resolution)
 ; Border colours: text as in the INI ("#RRGGBB" or "") and the RGB value
 ; (0xRRGGBB, -1 = not set).
@@ -125,6 +130,12 @@ Func _Config_Load()
     $g_iDebounceMs = _Config_ReadInt("General", "DebounceMs", $CFG_DEFAULT_DEBOUNCE, $CFG_MIN_DEBOUNCE, $CFG_MAX_DEBOUNCE)
     $g_iDebounceMaxMs = _Config_ReadInt("General", "DebounceMaxMs", $CFG_DEFAULT_DEBOUNCEMAX, $CFG_MIN_DEBOUNCEMAX, $CFG_MAX_DEBOUNCEMAX)
     $g_bRestoreOnExit = _Config_ReadInt("General", "RestoreOnExit", $CFG_DEFAULT_RESTOREONEXIT, 0, 1) = 1
+    $g_sNewWindowMonitor = StringLower(StringStripWS(IniRead($g_sConfigFile, "General", "NewWindowMonitor", $CFG_DEFAULT_NEWWINDOWMONITOR), 3))
+    If $g_sNewWindowMonitor <> $CFG_NEWWINDOW_FOCUSED And $g_sNewWindowMonitor <> $CFG_NEWWINDOW_APPLICATION Then
+        _LogWarn("Config [General] NewWindowMonitor='" & $g_sNewWindowMonitor & "' is not '" & $CFG_NEWWINDOW_FOCUSED & "' or '" & _
+                $CFG_NEWWINDOW_APPLICATION & "', using '" & $CFG_DEFAULT_NEWWINDOWMONITOR & "'")
+        $g_sNewWindowMonitor = $CFG_DEFAULT_NEWWINDOWMONITOR
+    EndIf
     $g_sActiveBorderColor = _Config_ReadColor("ActiveBorderColor", $CFG_DEFAULT_ACTIVEBORDER)
     $g_sInactiveBorderColor = _Config_ReadColor("InactiveBorderColor", $CFG_DEFAULT_INACTIVEBORDER)
     $g_iActiveBorderRgb = _Config_ColorToRgb($g_sActiveBorderColor)
@@ -323,6 +334,9 @@ Func _Config_DefaultText()
     $s &= "DebounceMaxMs=500" & @CRLF
     $s &= "; 1 = move all tiled windows back to their original position when TilingWM exits." & @CRLF
     $s &= "RestoreOnExit=0" & @CRLF
+    $s &= "; Monitor for windows that open while TilingWM runs: focused = the monitor of the" & @CRLF
+    $s &= "; last active tiled window, application = where the application opens them." & @CRLF
+    $s &= "NewWindowMonitor=" & $CFG_DEFAULT_NEWWINDOWMONITOR & @CRLF
     $s &= "; 1 = write detailed DEBUG messages." & @CRLF
     $s &= "Debug=0" & @CRLF
     $s &= "; Log file (relative to the script directory), only written with Debug=1." & @CRLF

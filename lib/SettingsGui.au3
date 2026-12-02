@@ -43,7 +43,7 @@ Global $g_sSetLayoutItems = ""     ; "|"-separated layout names for the combo bo
 ; General tab
 Global $g_idSetLayout = 0, $g_idSetGap = 0, $g_idSetOuterGap = 0
 Global $g_idSetDebounce = 0, $g_idSetDebounceMax = 0
-Global $g_idSetRestoreOnExit = 0, $g_idSetDebug = 0, $g_idSetLogFile = 0
+Global $g_idSetRestoreOnExit = 0, $g_idSetDebug = 0, $g_idSetLogFile = 0, $g_idSetNewWindowFocused = 0
 ; Border colours: input field, preview label, "Pick..." button
 Global $g_idSetActiveColor = 0, $g_idSetActivePreview = 0, $g_idSetActivePick = 0
 Global $g_idSetInactiveColor = 0, $g_idSetInactivePreview = 0, $g_idSetInactivePick = 0
@@ -158,6 +158,12 @@ Func _Settings_CreateGeneralTab()
     GUICtrlSetTip($g_idSetBorderWidth, "Frame drawn in the gap around the active window; keep it <= the gap. 0 = only the thin Windows 11 border.")
     GUICtrlCreateLabel("Colours as #RRGGBB. Empty: active = no border, other = Windows default.", _
             $iLabelX, __Settings_Px(414), __Settings_Px(450), __Settings_Px(20))
+
+    ; Monitor of new windows (issue #8)
+    $g_idSetNewWindowFocused = GUICtrlCreateCheckbox("Open new windows on the monitor of the active window", _
+            $iLabelX, __Settings_Px(450), __Settings_Px(440), __Settings_Px(20))
+    GUICtrlSetTip($g_idSetNewWindowFocused, "Windows that open while TilingWM runs go to the monitor of the last active tiled window. " & _
+            "Off = where the application opens them.")
 EndFunc   ;==>_Settings_CreateGeneralTab
 
 ; Layout tab (issue #4): layout at startup and the default split parameters.
@@ -275,6 +281,7 @@ Func _Settings_LoadCurrentValues()
     GUICtrlSetData($g_idSetMasterRatio, $g_iMasterRatioPct)
     GUICtrlSetData($g_idSetMasterCount, $g_iMasterCount)
 
+    GUICtrlSetState($g_idSetNewWindowFocused, ($g_sNewWindowMonitor = $CFG_NEWWINDOW_FOCUSED ? $GUI_CHECKED : $GUI_UNCHECKED))
     _Settings_SetGeneral($g_iGap, $g_iOuterGap, $g_iDebounceMs, $g_iDebounceMaxMs, $g_bRestoreOnExit, $g_bDebug, $g_sLogFileSetting, _
             $g_sActiveBorderColor, $g_sInactiveBorderColor, $g_iBorderWidth)
     For $i = 0 To UBound($g_aHotkeys) - 1
@@ -458,6 +465,7 @@ Func _Settings_OnDefaults()
     _Settings_SetComboItems($g_idSetLayout, $g_sSetLayoutItems, $CFG_DEFAULT_LAYOUT)
     GUICtrlSetData($g_idSetMasterRatio, $CFG_DEFAULT_MASTERRATIO)
     GUICtrlSetData($g_idSetMasterCount, $CFG_DEFAULT_MASTERCOUNT)
+    GUICtrlSetState($g_idSetNewWindowFocused, ($CFG_DEFAULT_NEWWINDOWMONITOR = $CFG_NEWWINDOW_FOCUSED ? $GUI_CHECKED : $GUI_UNCHECKED))
     _Settings_SetGeneral($CFG_DEFAULT_GAP, $CFG_DEFAULT_OUTERGAP, $CFG_DEFAULT_DEBOUNCE, $CFG_DEFAULT_DEBOUNCEMAX, _
             $CFG_DEFAULT_RESTOREONEXIT = 1, $CFG_DEFAULT_DEBUG = 1, $CFG_DEFAULT_LOGFILE, _
             $CFG_DEFAULT_ACTIVEBORDER, $CFG_DEFAULT_INACTIVEBORDER, $CFG_DEFAULT_BORDERWIDTH)
@@ -546,6 +554,7 @@ Func _Settings_OnSave()
     $oGeneral.Item("DebounceMs") = Int(GUICtrlRead($g_idSetDebounce))
     $oGeneral.Item("DebounceMaxMs") = Int(GUICtrlRead($g_idSetDebounceMax))
     $oGeneral.Item("RestoreOnExit") = (BitAND(GUICtrlRead($g_idSetRestoreOnExit), $GUI_CHECKED) ? 1 : 0)
+    $oGeneral.Item("NewWindowMonitor") = (BitAND(GUICtrlRead($g_idSetNewWindowFocused), $GUI_CHECKED) ? $CFG_NEWWINDOW_FOCUSED : $CFG_NEWWINDOW_APPLICATION)
     $oGeneral.Item("Debug") = (BitAND(GUICtrlRead($g_idSetDebug), $GUI_CHECKED) ? 1 : 0)
     $oGeneral.Item("LogFile") = StringStripWS(GUICtrlRead($g_idSetLogFile), 3)
     $oGeneral.Item("ActiveBorderColor") = $sActiveColor
