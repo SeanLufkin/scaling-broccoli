@@ -12,6 +12,7 @@
 ;   _Filter_IsPresent($hWnd)   -> window currently occupies screen space
 ;                                 (exists, visible, not minimized, not cloaked).
 ;   _Rules_Match($sProcess, $sClass) -> action of the first matching rule or "".
+;   _Filter_ListRuleTargets()  -> open windows a rule can apply to (settings).
 ;
 ; All functions are side-effect free and can be tested individually.
 ; =============================================================================
@@ -104,6 +105,43 @@ Func _Filter_IsPresent($hWnd)
     Return True
 EndFunc   ;==>_Filter_IsPresent
 
+; -----------------------------------------------------------------------------
+; True if a rule can affect the window: a visible top-level window with a
+; title and without owner that is not a shell window, not cloaked and not one
+; of TilingWM's own windows. Unlike _Filter_Check, minimized windows, tool
+; windows, dialogs and popups count too (a "tile" rule can force those) and
+; the rules themselves are not evaluated.
+; -----------------------------------------------------------------------------
+Func _Filter_IsRuleTarget($hWnd)
+    If Not IsHWnd($hWnd) Or Not _W32_IsWindow($hWnd) Then Return False
+    If Not _W32_IsWindowVisible($hWnd) Then Return False
+    If BitAND(_W32_GetWindowLong($hWnd, $W32_GWL_STYLE), $W32_WS_CHILD) Then Return False
+    If _W32_HasOwner($hWnd) Then Return False
+    If WinGetTitle($hWnd) = "" Then Return False
+    If WinGetProcess($hWnd) = @AutoItPID Then Return False
+    If _Filter_IsShellClass(_W32_GetClassName($hWnd)) Then Return False
+    If _W32_IsCloaked($hWnd) Then Return False
+    Return True
+EndFunc   ;==>_Filter_IsRuleTarget
+
+; -----------------------------------------------------------------------------
+; Lists the open windows a rule can be created for (settings window, issue #9).
+; Returns [n+1][3]: [0][0] = n, then per row title, process name, class.
+; Windows with the same process and class are listed once (with the title of
+; the topmost one); the order is the Z-order, so recently used windows come
+; first. Only reads window properties, changes nothing.
+; -----------------------------------------------------------------------------
+Func _Filter_ListRuleTargets()
+    Local $aWindows[1][3]
+    $aWindows[0][0] = 0
+    Local $aList = WinList()
+    For $i = 1 To $aList[0][0]
+        If Not _Filter_IsRuleTarget($aList[$i][1]) Then ContinueLoop
+        _Rules_AddWindowEntry($aWindows, $aList[$i][0], _W32_GetProcessName($aList[$i][1]), _W32_GetClassName($aList[$i][1]))
+    Next
+    Return $aWindows
+EndFunc   ;==>_Filter_ListRuleTargets
+
 Func _Filter_IsShellClass($sClass)
     If $sClass = "" Then Return False
     Return StringInStr($FILTER_SHELL_CLASSES, "|" & $sClass & "|") > 0
@@ -172,3 +210,35 @@ Func _Rules_WildcardMatch($sText, $sPattern)
     Next
     Return StringRegExp($sText, "(?i)\A" & $sRegex & "\z") = 1
 EndFunc   ;==>_Rules_WildcardMatch
+
+; -----------------------------------------------------------------------------
+; Appends a window (title, process, class) to a list in the format of
+; _Filter_ListRuleTargets ([0][0] = count). A window whose process AND class
+; are already listed is skipped (case-insensitive), as is a window without
+; both. Returns True if a row was added.
+; -----------------------------------------------------------------------------
+Func _Rules_AddWindowEntry(ByRef $aWindows, $sTitle, $sProcess, $sClass)
+    If $sProcess = "" And $sClass = "" Then Return False
+    Local $iCount = $aWindows[0][0]
+    For $i = 1 To $iCount
+        If $aWindows[$i][1] = $sProcess And $aWindows[$i][2] = $sClass Then Return False
+    Next
+    If $iCount + 1 >= UBound($aWindows, 1) Then ReDim $aWindows[($iCount + 1) * 2][3]
+    $aWindows[$iCount + 1][0] = $sTitle
+    $aWindows[$iCount + 1][1] = $sProcess
+    $aWindows[$iCount + 1][2] = $sClass
+    $aWindows[0][0] = $iCount + 1
+    Return True
+EndFunc   ;==>_Rules_AddWindowEntry
+
+; -----------------------------------------------------------------------------
+; Index of the first rule in $aRules ([i][0] process, [i][1] class, the first
+; $iCount rows used) with exactly the same process and class patterns
+; (case-insensitive, wildcards compared as text), or -1.
+; -----------------------------------------------------------------------------
+Func _Rules_FindSame($aRules, $iCount, $sProcess, $sClass)
+    For $i = 0 To $iCount - 1
+        If $aRules[$i][0] = $sProcess And $aRules[$i][1] = $sClass Then Return $i
+    Next
+    Return -1
+EndFunc   ;==>_Rules_FindSame

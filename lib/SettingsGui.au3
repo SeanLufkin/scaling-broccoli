@@ -7,7 +7,8 @@
 ;              border colours of the active / other windows
 ;   Layout   - layout at startup, default main area share and window count
 ;   Hotkeys  - key combination per action, recorded by pressing it
-;   Rules    - list of float / tile / ignore rules (order matters)
+;   Rules    - list of float / tile / ignore rules (order matters), plus
+;              the open windows to create a rule from (issue #9)
 ;
 ; The window is non-modal and runs in GUI OnEvent mode, so tiling keeps
 ; working while it is open. Like every other handler, its event functions do
@@ -72,6 +73,13 @@ Global $g_iSetRecordMods = 0          ; modifiers held then: 1 Ctrl, 2 Alt, 4 Sh
 Global $g_aSetRules[1][3], $g_iSetRuleCount = 0
 Global $g_aSetRuleItems[1]           ; list view item control IDs
 Global $g_idSetRuleList = 0, $g_idSetRuleProcess = 0, $g_idSetRuleClass = 0, $g_idSetRuleAction = 0
+; Rules tab: open windows (format of _Filter_ListRuleTargets) and their items
+Global $g_aSetWindows[1][3]
+$g_aSetWindows[0][0] = 0
+Global $g_aSetWindowItems[1]         ; list view item control IDs
+Global $g_idSetWindowList = 0
+Global $g_idSetTab = 0
+Global Const $SET_RULES_TAB_INDEX = 3  ; General, Layout, Hotkeys, Rules
 
 ; =============================================================================
 ; Opening / closing
@@ -88,7 +96,8 @@ Func _Settings_Open()
     $g_hSettingsGui = GUICreate("TilingWM Settings", __Settings_Px(500), __Settings_Px(686))
     GUISetOnEvent($GUI_EVENT_CLOSE, "_Settings_OnCancel", $g_hSettingsGui)
 
-    GUICtrlCreateTab(__Settings_Px(8), __Settings_Px(8), __Settings_Px(484), __Settings_Px(608))
+    $g_idSetTab = GUICtrlCreateTab(__Settings_Px(8), __Settings_Px(8), __Settings_Px(484), __Settings_Px(608))
+    GUICtrlSetOnEvent($g_idSetTab, "_Settings_OnTabChange")
     _Settings_CreateGeneralTab()
     _Settings_CreateLayoutTab()
     _Settings_CreateHotkeysTab()
@@ -127,6 +136,10 @@ Func _Settings_Close()
     ; Forget the control IDs, they are invalid now and may be reused.
     ReDim $g_aSetRuleItems[1]
     $g_aSetRuleItems[0] = 0
+    ReDim $g_aSetWindowItems[1]
+    $g_aSetWindowItems[0] = 0
+    ReDim $g_aSetWindows[1][3]
+    $g_aSetWindows[0][0] = 0
 EndFunc   ;==>_Settings_Close
 
 ; =============================================================================
@@ -267,6 +280,21 @@ Func _Settings_CreateRulesTab()
     GUICtrlSetOnEvent($idUp, "_Settings_OnRuleUp")
     Local $idDown = GUICtrlCreateButton("Move down", __Settings_Px(110), __Settings_Px(326), __Settings_Px(80), __Settings_Px(26))
     GUICtrlSetOnEvent($idDown, "_Settings_OnRuleDown")
+
+    ; Open windows (issue #9): pick a window instead of typing its names.
+    GUICtrlCreateLabel("Open windows - select one to fill in its process and class:", _
+            __Settings_Px(24), __Settings_Px(370), __Settings_Px(450), __Settings_Px(18))
+    $g_idSetWindowList = GUICtrlCreateListView("Window|Process|Class", __Settings_Px(24), __Settings_Px(390), __Settings_Px(452), __Settings_Px(176))
+    GUICtrlSendMsg($g_idSetWindowList, 0x1036, 0, BitOR($SET_LVS_EX_GRIDLINES, $SET_LVS_EX_FULLROWSELECT)) ; LVM_SETEXTENDEDLISTVIEWSTYLE
+    GUICtrlSendMsg($g_idSetWindowList, 0x101E, 0, __Settings_Px(180)) ; LVM_SETCOLUMNWIDTH column 0
+    GUICtrlSendMsg($g_idSetWindowList, 0x101E, 1, __Settings_Px(120)) ; column 1
+    GUICtrlSendMsg($g_idSetWindowList, 0x101E, 2, __Settings_Px(130)) ; column 2
+    Local $idAddWindow = GUICtrlCreateButton("Add as rule", __Settings_Px(24), __Settings_Px(574), __Settings_Px(100), __Settings_Px(26))
+    GUICtrlSetOnEvent($idAddWindow, "_Settings_OnWindowAddRule")
+    GUICtrlSetTip($idAddWindow, "Add a rule for the selected window with the action chosen above (float by default)")
+    Local $idRefresh = GUICtrlCreateButton("Refresh", __Settings_Px(130), __Settings_Px(574), __Settings_Px(80), __Settings_Px(26))
+    GUICtrlSetOnEvent($idRefresh, "_Settings_OnWindowRefresh")
+    GUICtrlSetTip($idRefresh, "Read the list of open windows again")
 EndFunc   ;==>_Settings_CreateRulesTab
 
 ; =============================================================================
@@ -302,6 +330,7 @@ Func _Settings_LoadCurrentValues()
     Next
     $g_iSetRuleCount = $g_iRuleCount
     _Settings_RefreshRuleList(-1)
+    _Settings_RefreshWindowList()
     _Settings_SetStatus("", $SET_INFO_COLOR)
 EndFunc   ;==>_Settings_LoadCurrentValues
 
@@ -351,6 +380,32 @@ Func _Settings_RefreshRuleList($iSelect)
     If $iSelect >= 0 And $iSelect < $g_iSetRuleCount Then GUICtrlSetState($g_aSetRuleItems[$iSelect], $GUI_FOCUS)
 EndFunc   ;==>_Settings_RefreshRuleList
 
+; Reads the open windows again and rebuilds their list view.
+Func _Settings_RefreshWindowList()
+    For $i = 0 To UBound($g_aSetWindowItems) - 1
+        If $g_aSetWindowItems[$i] Then GUICtrlDelete($g_aSetWindowItems[$i])
+    Next
+    $g_aSetWindows = _Filter_ListRuleTargets()
+    Local $iCount = $g_aSetWindows[0][0]
+    ReDim $g_aSetWindowItems[_Settings_Max(1, $iCount)]
+    $g_aSetWindowItems[0] = 0
+    Local $sTitle
+    For $i = 1 To $iCount
+        ; "|" separates the columns of a list view item.
+        $sTitle = StringReplace($g_aSetWindows[$i][0], "|", "/")
+        If StringLen($sTitle) > 100 Then $sTitle = StringLeft($sTitle, 97) & "..."
+        $g_aSetWindowItems[$i - 1] = GUICtrlCreateListViewItem($sTitle & "|" & $g_aSetWindows[$i][1] & "|" & $g_aSetWindows[$i][2], $g_idSetWindowList)
+        GUICtrlSetOnEvent($g_aSetWindowItems[$i - 1], "_Settings_OnWindowSelected")
+    Next
+EndFunc   ;==>_Settings_RefreshWindowList
+
+; Row in $g_aSetWindows (1-based) of the selected open window, or 0.
+Func _Settings_GetSelectedWindow()
+    Local $iIndex = GUICtrlSendMsg($g_idSetWindowList, $SET_LVM_GETNEXTITEM, -1, $SET_LVNI_SELECTED)
+    If $iIndex < 0 Or $iIndex >= $g_aSetWindows[0][0] Then Return 0
+    Return $iIndex + 1
+EndFunc   ;==>_Settings_GetSelectedWindow
+
 ; Index of the selected rule or -1.
 Func _Settings_GetSelectedRule()
     Return GUICtrlSendMsg($g_idSetRuleList, $SET_LVM_GETNEXTITEM, -1, $SET_LVNI_SELECTED)
@@ -399,14 +454,69 @@ EndFunc   ;==>_Settings_ReadRuleFields
 Func _Settings_OnRuleAdd()
     Local $aRule = _Settings_ReadRuleFields()
     If @error Then Return
+    _Settings_AddRule($aRule)
+EndFunc   ;==>_Settings_OnRuleAdd
+
+; Appends a rule [process, class, action] to the working copy. A rule with
+; the same process and class is not added twice: it is selected instead.
+Func _Settings_AddRule($aRule)
+    Local $iSame = _Rules_FindSame($g_aSetRules, $g_iSetRuleCount, $aRule[0], $aRule[1])
+    If $iSame >= 0 Then
+        _Settings_RefreshRuleList($iSame)
+        _Settings_OnRuleSelected()
+        _Settings_SetStatus("A rule for this process and class already exists (action: " & $g_aSetRules[$iSame][2] & _
+                "). Change it with Update.", $SET_ERROR_COLOR)
+        Return False
+    EndIf
     If $g_iSetRuleCount >= UBound($g_aSetRules, 1) Then ReDim $g_aSetRules[$g_iSetRuleCount * 2][3]
     For $j = 0 To 2
         $g_aSetRules[$g_iSetRuleCount][$j] = $aRule[$j]
     Next
     $g_iSetRuleCount += 1
     _Settings_RefreshRuleList($g_iSetRuleCount - 1)
-    _Settings_SetStatus("Rule added. Click Save or Apply.", $SET_INFO_COLOR)
-EndFunc   ;==>_Settings_OnRuleAdd
+    _Settings_SetStatus("Rule added (" & $aRule[2] & "). Click Save or Apply.", $SET_INFO_COLOR)
+    Return True
+EndFunc   ;==>_Settings_AddRule
+
+; An open window was selected: fill in its names and preselect "float".
+Func _Settings_OnWindowSelected()
+    Local $iRow = _Settings_GetSelectedWindow()
+    If $iRow = 0 Then Return
+    GUICtrlSetData($g_idSetRuleProcess, $g_aSetWindows[$iRow][1])
+    GUICtrlSetData($g_idSetRuleClass, $g_aSetWindows[$iRow][2])
+    _Settings_SetComboItems($g_idSetRuleAction, $SET_RULE_ACTIONS, $RULE_ACTION_FLOAT)
+    _Settings_SetStatus("Process and class filled in. Click 'Add as rule', or edit the fields " & _
+            "and click Add (e.g. empty Class to match every window of the process).", $SET_INFO_COLOR)
+EndFunc   ;==>_Settings_OnWindowSelected
+
+; Adds a rule for the selected open window with the action from the combo box.
+Func _Settings_OnWindowAddRule()
+    Local $iRow = _Settings_GetSelectedWindow()
+    If $iRow = 0 Then
+        _Settings_SetStatus("Select a window in the list of open windows first.", $SET_ERROR_COLOR)
+        Return
+    EndIf
+    Local $aRule[3]
+    $aRule[0] = $g_aSetWindows[$iRow][1]
+    $aRule[1] = $g_aSetWindows[$iRow][2]
+    $aRule[2] = GUICtrlRead($g_idSetRuleAction)
+    If $aRule[2] = "" Then $aRule[2] = $RULE_ACTION_FLOAT
+    If StringInStr($aRule[0] & $aRule[1], "|") Then
+        _Settings_SetStatus("The character | is not allowed in rules.", $SET_ERROR_COLOR)
+        Return
+    EndIf
+    _Settings_AddRule($aRule)
+EndFunc   ;==>_Settings_OnWindowAddRule
+
+Func _Settings_OnWindowRefresh()
+    _Settings_RefreshWindowList()
+    _Settings_SetStatus($g_aSetWindows[0][0] & " open window(s) found.", $SET_INFO_COLOR)
+EndFunc   ;==>_Settings_OnWindowRefresh
+
+; Reads the open windows again whenever the Rules tab is shown.
+Func _Settings_OnTabChange()
+    If GUICtrlRead($g_idSetTab) = $SET_RULES_TAB_INDEX Then _Settings_RefreshWindowList()
+EndFunc   ;==>_Settings_OnTabChange
 
 Func _Settings_OnRuleUpdate()
     Local $iIndex = _Settings_GetSelectedRule()

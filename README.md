@@ -282,13 +282,20 @@ auto-hide re-tiles all windows to the new work area automatically.
 ## Settings window
 
 Double click the TilingWM tray icon (or right click → *Settings...*) to open
-the settings window. It has three tabs:
+the settings window. It has four tabs:
 
 - **General** – gaps, re-layout delays, restore on exit, debug logging,
   log file, border colours and the monitor of new windows
+- **Layout** – layout at startup, main area share and windows in the main area
 - **Hotkeys** – the key combination of every action, shown readably
   (`Ctrl+Alt+Left`) and changed by pressing the new combination
-- **Rules** – add, change, remove and reorder rules (first match wins)
+- **Rules** – add, change, remove and reorder rules (first match wins).
+  Below the rules, the list of **open windows** shows title, process and
+  class of every window a rule can apply to. Select a window (e.g. Firefox)
+  and click *Add as rule* to let it float from now on - no need to know its
+  process or class name. Selecting a window also fills in the fields, so you
+  can change the action or empty the class first and then click *Add*.
+  A rule with the same process and class is not added twice.
 
 *Save* and *Apply* validate the input, write `TilingWM.ini` and apply the
 changes immediately, without restarting TilingWM; *Save* then closes the
@@ -355,8 +362,10 @@ Action=float
   - `tile` – tile even if the window looks like a tool window, dialog or popup
   - `ignore` – do not manage the window at all
 
-Tip: press `Ctrl+Alt+D` with `Debug=1` to see process and class names of all
-managed windows in the log, or use the *AutoIt Window Info* tool.
+Tip: the easiest way to create a rule is the list of open windows in the
+*Rules* tab of the settings window. Alternatively, press `Ctrl+Alt+D` with
+`Debug=1` to see process and class names of all managed windows in the log,
+or use the *AutoIt Window Info* tool.
 
 ## Which windows are tiled?
 

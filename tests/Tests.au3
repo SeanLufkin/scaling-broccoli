@@ -124,7 +124,27 @@ Func _Test_Rules()
     _Assert(_Rules_Match("Firefox.exe", "MozillaWindowClass") = "float", "process rule matches")
     _Assert(_Rules_Match("cmd.exe", "ConsoleWindowClass") = "tile", "class rule matches")
     _Assert(_Rules_Match("notepad.exe", "Notepad") = "", "no rule matches")
+    Local $iSame = _Rules_FindSame($g_aRules, $g_iRuleCount, "FIREFOX.EXE", "")
+    _Assert($iSame = 0, "same rule found case-insensitively (got " & $iSame & ")")
+    $iSame = _Rules_FindSame($g_aRules, $g_iRuleCount, "firefox.exe", "MozillaWindowClass")
+    _Assert($iSame = -1, "rule with other class is not the same (got " & $iSame & ")")
+    $iSame = _Rules_FindSame($g_aRules, $g_iRuleCount, "*", "ConsoleWindowClass")
+    _Assert($iSame = 1, "wildcard rule compared as text (got " & $iSame & ")")
+    $iSame = _Rules_FindSame($g_aRules, 1, "*", "ConsoleWindowClass")
+    _Assert($iSame = -1, "only the used rows are searched (got " & $iSame & ")")
     _Rules_Clear()
+
+    ; Open windows for the settings window (issue #9): one row per process + class.
+    Local $aWindows[1][3]
+    $aWindows[0][0] = 0
+    _Assert(_Rules_AddWindowEntry($aWindows, "Mozilla Firefox", "firefox.exe", "MozillaWindowClass"), "first window added")
+    _Assert(Not _Rules_AddWindowEntry($aWindows, "Other tab", "Firefox.exe", "mozillawindowclass"), "same process and class skipped")
+    _Assert(_Rules_AddWindowEntry($aWindows, "Library", "firefox.exe", "MozillaDialogClass"), "same process, other class added")
+    _Assert(Not _Rules_AddWindowEntry($aWindows, "Nameless", "", ""), "window without process and class skipped")
+    _Assert(_Rules_AddWindowEntry($aWindows, "Untitled - Notepad", "notepad.exe", "Notepad"), "third window added")
+    _Assert($aWindows[0][0] = 3, "window count (got " & $aWindows[0][0] & ")")
+    _Assert($aWindows[1][0] = "Mozilla Firefox" And $aWindows[3][1] = "notepad.exe" And $aWindows[3][2] = "Notepad", _
+            "window rows keep order and values (got " & $aWindows[1][0] & " / " & $aWindows[3][1] & " / " & $aWindows[3][2] & ")")
 EndFunc   ;==>_Test_Rules
 
 Func _Test_Filter()
