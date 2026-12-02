@@ -62,9 +62,20 @@ you want to tile those windows too.
 | `Ctrl+Alt+D`         | `DumpState`   | Write the internal state to the log (debugging)                 |
 | `Ctrl+Alt+Shift+Q`   | `Quit`        | Exit TilingWM (all hooks are removed cleanly)                   |
 
-Hotkeys are configured in the `[Hotkeys]` section using AutoIt `HotKeySet`
-syntax: `^` = Ctrl, `!` = Alt, `+` = Shift, `#` = Win. An empty value disables
-a hotkey.
+The easiest way to change a hotkey is the *Hotkeys* tab of the settings
+window: click the field of an action and press the new key combination
+(`Esc` cancels; `Backspace`, `Del` or *Clear* disables the hotkey). While a
+field is recording, all key presses go to it, so TilingWM's own hotkeys and
+Windows shortcuts do not react. Recording stops after 15 seconds or when the
+settings window loses the focus. The settings window warns about a
+combination that is already used for another action, that would block an
+AltGr character on your keyboard layout, or that Windows uses itself
+(e.g. `Alt+Tab`, `Win+L`). A key without Ctrl, Alt or Win is only accepted
+for keys that do not type anything (e.g. `F1`-`F24`).
+
+In `TilingWM.ini` the hotkeys are stored in the `[Hotkeys]` section using
+AutoIt `HotKeySet` syntax: `^` = Ctrl, `!` = Alt, `+` = Shift, `#` = Win,
+e.g. `^!{LEFT}` = `Ctrl+Alt+Left`. An empty value disables a hotkey.
 
 The focus and move hotkeys find the neighbouring window by the position of
 the tiles on the screen, so they work with every layout. If the active window is not
@@ -257,7 +268,8 @@ the settings window. It has three tabs:
 
 - **General** – layout, gaps, re-layout delays, restore on exit, debug logging,
   log file and border colours
-- **Hotkeys** – the key combination of every action
+- **Hotkeys** – the key combination of every action, shown readably
+  (`Ctrl+Alt+Left`) and changed by pressing the new combination
 - **Rules** – add, change, remove and reorder rules (first match wins)
 
 *Save* validates the input, writes `TilingWM.ini` and applies the changes
@@ -372,6 +384,7 @@ lib/
   Core.au3            glue: events -> model -> layout -> apply, drag & drop
   Commands.au3        hotkeys and _Cmd_* command functions
   SettingsGui.au3     settings window (writes the INI, then ReloadConfig)
+  HotkeyText.au3      hotkey text <-> HotKeySet syntax (pure)
   Tray.au3            tray icon and menu
 tests/Tests.au3       unit tests for pure functions
 ```

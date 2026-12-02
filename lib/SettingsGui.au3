@@ -6,7 +6,7 @@
 ;   General  - gaps, debounce timing, restore on exit, logging,
 ;              border colours of the active / other windows
 ;   Layout   - layout at startup, default main area share and window count
-;   Hotkeys  - key combination per action
+;   Hotkeys  - key combination per action, recorded by pressing it
 ;   Rules    - list of float / tile / ignore rules (order matters)
 ;
 ; The window is non-modal and runs in GUI OnEvent mode, so tiling keeps
@@ -50,8 +50,23 @@ Global $g_idSetInactiveColor = 0, $g_idSetInactivePreview = 0, $g_idSetInactiveP
 Global $g_idSetBorderWidth = 0
 Global $g_idSetMasterRatio = 0, $g_idSetMasterCount = 0
 
-; Hotkeys tab: one input per entry of $g_aHotkeys
-Global $g_aSetHotkeyInputs[1]
+; Hotkeys tab: per entry of $g_aHotkeys a button that shows the combination
+; (click it, then press the keys), a "Clear" button and the value in
+; HotKeySet syntax as it will be saved.
+Global $g_aSetHotkeyButtons[1], $g_aSetHotkeyClear[1], $g_aSetHotkeyValues[1]
+; Recording a combination (issue #3): while a row records, a low-level
+; keyboard hook swallows ALL key presses (so neither TilingWM's own hotkeys
+; nor Windows shortcuts such as the start menu react) and only remembers the
+; first non-modifier key with the modifiers held. The main loop
+; (_Settings_Tick) then finishes the recording.
+Global Const $SET_RECORD_TIMEOUT_MS = 15000
+Global $g_iSetRecordRow = -1          ; row that is recording, -1 = none
+Global $g_hSetRecordTimer = 0
+Global $g_hSetKeyHook = 0             ; WH_KEYBOARD_LL hook while recording
+Global $g_hSetKeyCallback = 0         ; DllCallbackRegister handle (kept)
+Global $g_bSetRecCtrl = False, $g_bSetRecAlt = False, $g_bSetRecShift = False, $g_bSetRecWin = False
+Global $g_iSetRecordVk = 0            ; recorded key (0 = none yet)
+Global $g_iSetRecordMods = 0          ; modifiers held then: 1 Ctrl, 2 Alt, 4 Shift, 8 Win
 
 ; Rules tab: working copy of the rules, edited in the window and saved at once
 Global $g_aSetRules[1][3], $g_iSetRuleCount = 0
@@ -80,7 +95,7 @@ Func _Settings_Open()
     _Settings_CreateRulesTab()
     GUICtrlCreateTabItem("") ; end of tab definitions
 
-    $g_idSetStatus = GUICtrlCreateLabel("", __Settings_Px(8), __Settings_Px(600), __Settings_Px(484), __Settings_Px(20))
+    $g_idSetStatus = GUICtrlCreateLabel("", __Settings_Px(8), __Settings_Px(596), __Settings_Px(484), __Settings_Px(28)) ; two lines
 
     Local $idOpenIni = GUICtrlCreateButton("Open INI file", __Settings_Px(8), __Settings_Px(626), __Settings_Px(100), __Settings_Px(28))
     GUICtrlSetOnEvent($idOpenIni, "_Settings_OnOpenIni")
@@ -100,6 +115,7 @@ Func _Settings_Open()
 EndFunc   ;==>_Settings_Open
 
 Func _Settings_Close()
+    _Settings_StopRecording()
     If $g_hSettingsGui = 0 Then Return
     GUIDelete($g_hSettingsGui) ; also destroys all controls
     $g_hSettingsGui = 0
@@ -188,15 +204,21 @@ EndFunc   ;==>_Settings_CreateNumber
 
 Func _Settings_CreateHotkeysTab()
     GUICtrlCreateTabItem("Hotkeys")
-    GUICtrlCreateLabel("Syntax: ^ = Ctrl, ! = Alt, + = Shift, # = Win, e.g. ^!{LEFT} or ^!f." & @CRLF & _
-            "Leave a field empty to disable the hotkey.", __Settings_Px(24), __Settings_Px(44), __Settings_Px(450), __Settings_Px(36))
+    GUICtrlCreateLabel("Click a field and press the new key combination (Esc cancels, Backspace or " & _
+            """Clear"" disables the hotkey).", __Settings_Px(24), __Settings_Px(44), __Settings_Px(450), __Settings_Px(36))
     Local $iHotkeyCount = UBound($g_aHotkeys)
-    ReDim $g_aSetHotkeyInputs[$iHotkeyCount]
+    ReDim $g_aSetHotkeyButtons[$iHotkeyCount]
+    ReDim $g_aSetHotkeyClear[$iHotkeyCount]
+    ReDim $g_aSetHotkeyValues[$iHotkeyCount]
     Local $iY
     For $i = 0 To UBound($g_aHotkeys) - 1
         $iY = __Settings_Px(84 + $i * 22)
         GUICtrlCreateLabel($g_aHotkeys[$i][2] & ":", __Settings_Px(24), $iY + __Settings_Px(3), __Settings_Px(220), __Settings_Px(18))
-        $g_aSetHotkeyInputs[$i] = GUICtrlCreateInput("", __Settings_Px(250), $iY, __Settings_Px(200), __Settings_Px(20))
+        $g_aSetHotkeyButtons[$i] = GUICtrlCreateButton("", __Settings_Px(250), $iY, __Settings_Px(166), __Settings_Px(21))
+        GUICtrlSetOnEvent($g_aSetHotkeyButtons[$i], "_Settings_OnHotkeyClick")
+        $g_aSetHotkeyClear[$i] = GUICtrlCreateButton("Clear", __Settings_Px(420), $iY, __Settings_Px(54), __Settings_Px(21))
+        GUICtrlSetOnEvent($g_aSetHotkeyClear[$i], "_Settings_OnHotkeyClear")
+        $g_aSetHotkeyValues[$i] = ""
     Next
 EndFunc   ;==>_Settings_CreateHotkeysTab
 
@@ -256,7 +278,7 @@ Func _Settings_LoadCurrentValues()
     _Settings_SetGeneral($g_iGap, $g_iOuterGap, $g_iDebounceMs, $g_iDebounceMaxMs, $g_bRestoreOnExit, $g_bDebug, $g_sLogFileSetting, _
             $g_sActiveBorderColor, $g_sInactiveBorderColor, $g_iBorderWidth)
     For $i = 0 To UBound($g_aHotkeys) - 1
-        GUICtrlSetData($g_aSetHotkeyInputs[$i], $g_aHotkeys[$i][1])
+        _Settings_SetHotkey($i, $g_aHotkeys[$i][1])
     Next
 
     ; Working copy of the rules.
@@ -439,8 +461,9 @@ Func _Settings_OnDefaults()
     _Settings_SetGeneral($CFG_DEFAULT_GAP, $CFG_DEFAULT_OUTERGAP, $CFG_DEFAULT_DEBOUNCE, $CFG_DEFAULT_DEBOUNCEMAX, _
             $CFG_DEFAULT_RESTOREONEXIT = 1, $CFG_DEFAULT_DEBUG = 1, $CFG_DEFAULT_LOGFILE, _
             $CFG_DEFAULT_ACTIVEBORDER, $CFG_DEFAULT_INACTIVEBORDER, $CFG_DEFAULT_BORDERWIDTH)
+    _Settings_StopRecording()
     For $i = 0 To UBound($CFG_HOTKEY_DEFAULTS) - 1
-        GUICtrlSetData($g_aSetHotkeyInputs[$i], $CFG_HOTKEY_DEFAULTS[$i][1])
+        _Settings_SetHotkey($i, $CFG_HOTKEY_DEFAULTS[$i][1])
     Next
     _Settings_SetStatus("Defaults loaded for General, Layout and Hotkeys (rules unchanged). Click Save to apply.", $SET_INFO_COLOR)
 EndFunc   ;==>_Settings_OnDefaults
@@ -493,18 +516,21 @@ Func _Settings_OnSave()
     Local $sInactiveColor = _Config_NormalizeColor(GUICtrlRead($g_idSetInactiveColor))
     If @error Then $sError &= "Other windows border must be a colour like #808080 or empty. "
 
-    ; Hotkeys: no key combination may be used twice.
-    Local $iHotkeyCount = UBound($g_aHotkeys)
+    ; Hotkeys: no key combination may be used twice (compared in readable
+    ; form, so "^!x" and "!^x" count as the same).
+    _Settings_StopRecording()
+    Local $iHotkeyCount = UBound($g_aHotkeys), $sText
     Local $aHotkeys[$iHotkeyCount][2], $oSeen = ObjCreate("Scripting.Dictionary")
     $oSeen.CompareMode = 1
     For $i = 0 To UBound($g_aHotkeys) - 1
         $aHotkeys[$i][0] = $g_aHotkeys[$i][0]
-        $aHotkeys[$i][1] = StringStripWS(GUICtrlRead($g_aSetHotkeyInputs[$i]), 3)
+        $aHotkeys[$i][1] = $g_aSetHotkeyValues[$i]
         If $aHotkeys[$i][1] = "" Then ContinueLoop
-        If $oSeen.Exists($aHotkeys[$i][1]) Then
-            $sError &= "Hotkey " & $aHotkeys[$i][1] & " is used twice. "
+        $sText = _Hotkey_ToText($aHotkeys[$i][1])
+        If $oSeen.Exists($sText) Then
+            $sError &= "Hotkey " & $sText & " is used twice. "
         Else
-            $oSeen.Item($aHotkeys[$i][1]) = True
+            $oSeen.Item($sText) = True
         EndIf
     Next
 
@@ -541,6 +567,180 @@ Func _Settings_CheckNumber($idInput, $sName, $iMin, $iMax)
     If _Config_IsValidInt(GUICtrlRead($idInput), $iMin, $iMax) Then Return ""
     Return $sName & " must be between " & $iMin & " and " & $iMax & ". "
 EndFunc   ;==>_Settings_CheckNumber
+
+; =============================================================================
+; Hotkeys tab: recording key combinations (issue #3)
+; =============================================================================
+
+; Sets the value of a hotkey row (HotKeySet syntax) and shows it readably.
+Func _Settings_SetHotkey($iRow, $sHotkey)
+    $g_aSetHotkeyValues[$iRow] = StringStripWS($sHotkey, 3)
+    Local $sText = _Hotkey_ToText($g_aSetHotkeyValues[$iRow])
+    GUICtrlSetData($g_aSetHotkeyButtons[$iRow], ($sText = "" ? "(none)" : $sText))
+EndFunc   ;==>_Settings_SetHotkey
+
+Func __Settings_HotkeyRow($idControl, ByRef $aControls)
+    For $i = 0 To UBound($aControls) - 1
+        If $aControls[$i] = $idControl Then Return $i
+    Next
+    Return -1
+EndFunc   ;==>__Settings_HotkeyRow
+
+; A hotkey field was clicked: start recording (a second click cancels).
+Func _Settings_OnHotkeyClick()
+    Local $iRow = __Settings_HotkeyRow(@GUI_CtrlId, $g_aSetHotkeyButtons)
+    If $iRow < 0 Then Return
+    Local $bSame = ($iRow = $g_iSetRecordRow)
+    _Settings_StopRecording()
+    If $bSame Then Return
+    If Not _Settings_StartRecording($iRow) Then
+        _Settings_SetStatus("Could not record keys. Use 'Open INI file' to change the hotkey by hand.", $SET_ERROR_COLOR)
+        Return
+    EndIf
+    GUICtrlSetData($g_aSetHotkeyButtons[$iRow], "Press keys...")
+    _Settings_SetStatus("Press the new key combination for """ & $g_aHotkeys[$iRow][2] & """ (Esc cancels).", $SET_INFO_COLOR)
+EndFunc   ;==>_Settings_OnHotkeyClick
+
+Func _Settings_OnHotkeyClear()
+    Local $iRow = __Settings_HotkeyRow(@GUI_CtrlId, $g_aSetHotkeyClear)
+    If $iRow < 0 Then Return
+    _Settings_StopRecording()
+    _Settings_SetHotkey($iRow, "")
+    _Settings_SetStatus("""" & $g_aHotkeys[$iRow][2] & """ has no hotkey now. Click Save to apply.", $SET_INFO_COLOR)
+EndFunc   ;==>_Settings_OnHotkeyClear
+
+; Installs the keyboard hook for a row. Returns False if that failed.
+Func _Settings_StartRecording($iRow)
+    If $g_hSetKeyCallback = 0 Then
+        $g_hSetKeyCallback = DllCallbackRegister("__Settings_OnKeyboard", "lresult", "int;wparam;lparam")
+        If $g_hSetKeyCallback = 0 Then Return False
+    EndIf
+    Local $aModule = DllCall("kernel32.dll", "handle", "GetModuleHandleW", "ptr", 0)
+    If @error Then Return False
+    Local $aHook = DllCall("user32.dll", "handle", "SetWindowsHookExW", "int", 13, _ ; WH_KEYBOARD_LL
+            "ptr", DllCallbackGetPtr($g_hSetKeyCallback), "handle", $aModule[0], "dword", 0)
+    If @error Or $aHook[0] = 0 Then
+        _LogWarn("Could not install the keyboard hook for recording a hotkey.")
+        Return False
+    EndIf
+    $g_hSetKeyHook = $aHook[0]
+    $g_bSetRecCtrl = False
+    $g_bSetRecAlt = False
+    $g_bSetRecShift = False
+    $g_bSetRecWin = False
+    $g_iSetRecordVk = 0
+    $g_iSetRecordMods = 0
+    $g_iSetRecordRow = $iRow
+    $g_hSetRecordTimer = TimerInit()
+    Return True
+EndFunc   ;==>_Settings_StartRecording
+
+; Removes the hook; the row being recorded shows its value again.
+Func _Settings_StopRecording()
+    If $g_hSetKeyHook <> 0 Then DllCall("user32.dll", "bool", "UnhookWindowsHookEx", "handle", $g_hSetKeyHook)
+    $g_hSetKeyHook = 0
+    Local $iRow = $g_iSetRecordRow
+    $g_iSetRecordRow = -1
+    If $iRow >= 0 And $g_hSettingsGui <> 0 Then _Settings_SetHotkey($iRow, $g_aSetHotkeyValues[$iRow])
+EndFunc   ;==>_Settings_StopRecording
+
+; -----------------------------------------------------------------------------
+; Low-level keyboard hook, only installed while recording. Must return
+; quickly: it only tracks the modifiers and remembers the first other key.
+; Every key press is swallowed (return 1).
+; -----------------------------------------------------------------------------
+Func __Settings_OnKeyboard($iCode, $wParam, $lParam)
+    If $iCode < 0 Or $g_iSetRecordRow < 0 Then
+        Local $aNext = DllCall("user32.dll", "lresult", "CallNextHookEx", "handle", 0, "int", $iCode, "wparam", $wParam, "lparam", $lParam)
+        If @error Then Return 0
+        Return $aNext[0]
+    EndIf
+    Local $tKey = DllStructCreate("dword vkCode;dword scanCode;dword flags;dword time;ulong_ptr extra", $lParam)
+    Local $iVk = DllStructGetData($tKey, "vkCode")
+    Local $bDown = ($wParam = 0x0100 Or $wParam = 0x0104) ; WM_KEYDOWN, WM_SYSKEYDOWN
+    Switch $iVk
+        Case 0x11, 0xA2, 0xA3
+            $g_bSetRecCtrl = $bDown
+        Case 0x12, 0xA4, 0xA5
+            $g_bSetRecAlt = $bDown
+        Case 0x10, 0xA0, 0xA1
+            $g_bSetRecShift = $bDown
+        Case 0x5B, 0x5C
+            $g_bSetRecWin = $bDown
+        Case Else
+            If $bDown And $g_iSetRecordVk = 0 Then
+                $g_iSetRecordMods = ($g_bSetRecCtrl ? 1 : 0) + ($g_bSetRecAlt ? 2 : 0) + ($g_bSetRecShift ? 4 : 0) + ($g_bSetRecWin ? 8 : 0)
+                $g_iSetRecordVk = $iVk
+            EndIf
+    EndSwitch
+    Return 1
+EndFunc   ;==>__Settings_OnKeyboard
+
+; -----------------------------------------------------------------------------
+; Called by the main loop: finishes a recording once a key was pressed, and
+; cancels it after a timeout or when the settings window lost the focus (so
+; the keyboard can never stay blocked).
+; -----------------------------------------------------------------------------
+Func _Settings_Tick()
+    If $g_iSetRecordRow < 0 Then Return
+    Local $iRow = $g_iSetRecordRow
+    If $g_iSetRecordVk = 0 Then
+        If TimerDiff($g_hSetRecordTimer) > $SET_RECORD_TIMEOUT_MS Or _W32_GetForegroundWindow() <> $g_hSettingsGui Then
+            _Settings_StopRecording()
+            _Settings_SetStatus("Recording cancelled.", $SET_INFO_COLOR)
+        EndIf
+        Return
+    EndIf
+    Local $iVk = $g_iSetRecordVk, $iMods = $g_iSetRecordMods
+    _Settings_StopRecording()
+    _Settings_ApplyRecorded($iRow, $iVk, BitAND($iMods, 1) <> 0, BitAND($iMods, 2) <> 0, BitAND($iMods, 4) <> 0, BitAND($iMods, 8) <> 0)
+EndFunc   ;==>_Settings_Tick
+
+; Turns a recorded key press into the row's new hotkey, with warnings.
+Func _Settings_ApplyRecorded($iRow, $iVk, $bCtrl, $bAlt, $bShift, $bWin)
+    Local $bNoModifier = Not ($bCtrl Or $bAlt Or $bShift Or $bWin)
+    If $bNoModifier And $iVk = 0x1B Then ; Esc
+        _Settings_SetStatus("Recording cancelled.", $SET_INFO_COLOR)
+        Return
+    EndIf
+    If $bNoModifier And ($iVk = 0x08 Or $iVk = 0x2E) Then ; Backspace, Del
+        _Settings_SetHotkey($iRow, "")
+        _Settings_SetStatus("""" & $g_aHotkeys[$iRow][2] & """ has no hotkey now. Click Save to apply.", $SET_INFO_COLOR)
+        Return
+    EndIf
+    Local $sHotkey = _Hotkey_FromKey($iVk, $bCtrl, $bAlt, $bShift, $bWin, _W32_VkToChar($iVk))
+    If $sHotkey = "" Then
+        _Settings_SetStatus("This key cannot be used for a hotkey.", $SET_ERROR_COLOR)
+        Return
+    EndIf
+    Local $sProblem = _Hotkey_CheckUsable($sHotkey)
+    If $sProblem <> "" Then
+        _Settings_SetStatus(_Hotkey_ToText($sHotkey) & ": " & $sProblem, $SET_ERROR_COLOR)
+        Return
+    EndIf
+    _Settings_SetHotkey($iRow, $sHotkey)
+    Local $sText = _Hotkey_ToText($sHotkey)
+
+    ; Warnings: the hotkey is set anyway, the user decides.
+    Local $sWarning = ""
+    For $i = 0 To UBound($g_aSetHotkeyValues) - 1
+        If $i <> $iRow And _Hotkey_ToText($g_aSetHotkeyValues[$i]) = $sText Then
+            $sWarning = $sText & " is already used for """ & $g_aHotkeys[$i][2] & """; change one of them before saving."
+            ExitLoop
+        EndIf
+    Next
+    If $sWarning = "" And $bCtrl And $bAlt And Not $bShift And Not $bWin Then
+        Local $sAltGr = _W32_AltGrChar($iVk)
+        If $sAltGr <> "" Then $sWarning = $sText & " is AltGr+" & StringTrimLeft($sText, 9) & " on your keyboard: """ & $sAltGr & _
+                """ could no longer be typed. Add Shift or choose another key."
+    EndIf
+    If $sWarning = "" Then $sWarning = _Hotkey_ReservedWarning($sHotkey)
+    If $sWarning <> "" Then
+        _Settings_SetStatus($sWarning, $SET_ERROR_COLOR)
+    Else
+        _Settings_SetStatus("""" & $g_aHotkeys[$iRow][2] & """: " & $sText & ". Click Save to apply.", $SET_INFO_COLOR)
+    EndIf
+EndFunc   ;==>_Settings_ApplyRecorded
 
 ; =============================================================================
 ; Helpers

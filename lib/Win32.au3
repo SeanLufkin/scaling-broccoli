@@ -430,3 +430,46 @@ Func _W32_GetDpiAwareness()
     If @error Then Return -1
     Return $aRet[0]
 EndFunc   ;==>_W32_GetDpiAwareness
+
+; -----------------------------------------------------------------------------
+; Keyboard (settings window, issue #3)
+; -----------------------------------------------------------------------------
+
+; Current keyboard layout of this thread (follows the input language).
+Func __W32_KeyboardLayout()
+    Local $aRet = DllCall("user32.dll", "handle", "GetKeyboardLayout", "dword", 0)
+    If @error Then Return 0
+    Return $aRet[0]
+EndFunc   ;==>__W32_KeyboardLayout
+
+; Character a key types without modifiers on the current keyboard layout
+; (e.g. "," or "#"), "" if none.
+Func _W32_VkToChar($iVk)
+    Local $aRet = DllCall("user32.dll", "uint", "MapVirtualKeyExW", "uint", $iVk, "uint", 2, "handle", __W32_KeyboardLayout()) ; MAPVK_VK_TO_CHAR
+    If @error Then Return ""
+    Local $iChar = BitAND($aRet[0], 0xFFFF) ; the high bit marks dead keys
+    If $iChar = 0 Then Return ""
+    Return ChrW($iChar)
+EndFunc   ;==>_W32_VkToChar
+
+; -----------------------------------------------------------------------------
+; Character that AltGr (= Ctrl+Alt) plus this key types on the current
+; keyboard layout, e.g. "@" for Q on a German keyboard; "" if none. A hotkey
+; Ctrl+Alt+<key> would make this character impossible to type.
+; -----------------------------------------------------------------------------
+Func _W32_AltGrChar($iVk)
+    Local $tState = DllStructCreate("byte[256]")
+    Local $aDown[4] = [0x11, 0x12, 0xA2, 0xA5] ; Ctrl, Alt, left Ctrl, right Alt
+    For $i = 0 To 3
+        DllStructSetData($tState, 1, 0x80, $aDown[$i] + 1)
+    Next
+    Local $tBuffer = DllStructCreate("wchar[8]")
+    ; Flag 4: do not change the keyboard state (dead keys).
+    Local $aRet = DllCall("user32.dll", "int", "ToUnicodeEx", "uint", $iVk, "uint", 0, "struct*", $tState, _
+            "struct*", $tBuffer, "int", 8, "uint", 4, "handle", __W32_KeyboardLayout())
+    If @error Or $aRet[0] = 0 Then Return ""
+    Local $sChar = StringLeft(DllStructGetData($tBuffer, 1), 1)
+    ; Control characters (e.g. Ctrl+Alt+letters on US layouts) are no AltGr characters.
+    If $sChar = "" Or AscW($sChar) < 32 Then Return ""
+    Return $sChar
+EndFunc   ;==>_W32_AltGrChar

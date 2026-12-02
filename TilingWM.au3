@@ -27,6 +27,7 @@ Opt("GUIOnEventMode", 1)   ; settings window runs in event mode (non-modal)
 #include "lib\EventQueue.au3"
 #include "lib\WindowModel.au3"
 #include "lib\Filter.au3"
+#include "lib\HotkeyText.au3"
 #include "lib\Config.au3"
 #include "lib\Layouts.au3"
 #include "lib\LayoutManual.au3"
@@ -40,7 +41,7 @@ Opt("GUIOnEventMode", 1)   ; settings window runs in event mode (non-modal)
 #include "lib\Tray.au3"
 
 Global Const $APP_NAME = "TilingWM"
-Global Const $APP_VERSION = "0.9.0"
+Global Const $APP_VERSION = "0.10.0"
 
 _Main()
 
@@ -81,6 +82,7 @@ Func _Main()
     While $g_bRunning
         _Core_ProcessEvents()
         If _Core_IsLayoutDue() Then _Core_Relayout()
+        _Settings_Tick() ; finishes recording a hotkey in the settings window
         Sleep(10) ; idle; also pumps the messages that deliver hook events
     WEnd
     Exit 0

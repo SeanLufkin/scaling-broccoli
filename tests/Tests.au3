@@ -17,6 +17,7 @@ Opt("MustDeclareVars", 1)
 #include "..\lib\Layouts.au3"
 #include "..\lib\LayoutManual.au3"
 #include "..\lib\WorkArea.au3"
+#include "..\lib\HotkeyText.au3"
 #include "..\lib\Config.au3"
 #include "..\lib\Apply.au3"
 #include "..\lib\Border.au3"
@@ -39,6 +40,7 @@ _Test_NewLayouts()
 _Test_LayoutResize()
 _Test_Monitors()
 _Test_Manual()
+_Test_HotkeyText()
 
 Global $sSummary = $g_iPassed & " passed, " & $g_iFailed & " failed"
 ConsoleWrite($sSummary & @CRLF)
@@ -607,3 +609,63 @@ Func _Test_Manual()
     $aM = _Border_CalcMarker($aWin, "down")
     _Assert($aM[0] = 100 And $aM[1] = 200 And $aM[2] = 400 And $aM[3] = 150, "marker down (got " & $aM[0] & "," & $aM[1] & " " & $aM[2] & "x" & $aM[3] & ")")
 EndFunc   ;==>_Test_Manual
+
+; Hotkey display and recording (issue #3).
+Func _AssertText($sHotkey, $sExpected)
+    Local $sGot = _Hotkey_ToText($sHotkey)
+    _Assert($sGot == $sExpected, "hotkey text " & $sHotkey & " -> " & $sExpected & " (got " & $sGot & ")")
+EndFunc   ;==>_AssertText
+
+Func _AssertFromKey($iVk, $bCtrl, $bAlt, $bShift, $bWin, $sChar, $sExpected)
+    Local $sGot = _Hotkey_FromKey($iVk, $bCtrl, $bAlt, $bShift, $bWin, $sChar)
+    _Assert($sGot == $sExpected, "hotkey from key 0x" & Hex($iVk, 2) & " -> " & $sExpected & " (got " & $sGot & ")")
+EndFunc   ;==>_AssertFromKey
+
+Func _Test_HotkeyText()
+    _AssertText("^!{LEFT}", "Ctrl+Alt+Left")
+    _AssertText("^!+{RIGHT}", "Ctrl+Alt+Shift+Right")
+    _AssertText("!^f", "Ctrl+Alt+F") ; modifiers in fixed order
+    _AssertText("^!,", "Ctrl+Alt+,")
+    _AssertText("^!+.", "Ctrl+Alt+Shift+.")
+    _AssertText("^!{BACKSPACE}", "Ctrl+Alt+Backspace")
+    _AssertText("^!{BS}", "Ctrl+Alt+Backspace")
+    _AssertText("^!{ESC}", "Ctrl+Alt+Esc")
+    _AssertText("#{F5}", "Win+F5")
+    _AssertText("^{NUMPAD7}", "Ctrl+Num 7")
+    _AssertText("^!{+}", "Ctrl+Alt++")
+    _AssertText("^!+", "Ctrl+Alt++") ; last character is the key
+    _AssertText("{F13}", "F13")
+    _AssertText("", "")
+    _AssertText("^!{NOSUCHKEY}", "^!{NOSUCHKEY}") ; unknown: unchanged
+
+    _AssertFromKey(0x25, True, True, False, False, "", "^!{LEFT}")
+    _AssertFromKey(0x46, True, True, False, False, "f", "^!f")
+    _AssertFromKey(0x51, True, True, True, False, "q", "^!+q")
+    _AssertFromKey(0x32, False, True, False, True, "2", "!#2")
+    _AssertFromKey(0x74, False, False, False, False, "", "{F5}")
+    _AssertFromKey(0x63, True, False, False, False, "", "^{NUMPAD3}")
+    _AssertFromKey(0x08, True, True, False, False, "", "^!{BACKSPACE}")
+    _AssertFromKey(0xBC, True, True, False, False, ",", "^!,")
+    _AssertFromKey(0xBB, True, True, False, False, "+", "^!{+}") ; HotKeySet special character escaped
+    _AssertFromKey(0xBF, True, True, False, False, "#", "^!{#}")
+    _AssertFromKey(0xA2, True, False, False, False, "", "") ; modifier alone
+    _AssertFromKey(0xFF, True, False, False, False, "", "") ; unknown key
+    ; Round trip: recorded -> text -> the INI value shows the same text.
+    _AssertText(_Hotkey_FromKey(0xBE, True, True, True, False, "."), "Ctrl+Alt+Shift+.")
+
+    _Assert(_Hotkey_CheckUsable("^!f") = "", "hotkey usable: Ctrl+Alt+F")
+    _Assert(_Hotkey_CheckUsable("#{LEFT}") = "", "hotkey usable: Win+Left")
+    _Assert(_Hotkey_CheckUsable("{F9}") = "", "hotkey usable: F9 alone")
+    _Assert(_Hotkey_CheckUsable("f") <> "", "hotkey not usable: F alone")
+    _Assert(_Hotkey_CheckUsable("+a") <> "", "hotkey not usable: Shift+A")
+    _Assert(_Hotkey_ReservedWarning("!{TAB}") <> "", "reserved: Alt+Tab")
+    _Assert(_Hotkey_ReservedWarning("^+{ESC}") <> "", "reserved: Ctrl+Shift+Esc")
+    _Assert(_Hotkey_ReservedWarning("#l") <> "", "reserved: Win+L")
+    _Assert(_Hotkey_ReservedWarning("^!{LEFT}") = "", "not reserved: Ctrl+Alt+Left")
+    ; Every default hotkey can be shown readably.
+    Local $sText
+    For $i = 0 To UBound($CFG_HOTKEY_DEFAULTS) - 1
+        $sText = _Hotkey_ToText($CFG_HOTKEY_DEFAULTS[$i][1])
+        _Assert(StringLeft($sText, 4) = "Ctrl", "default hotkey " & $CFG_HOTKEY_DEFAULTS[$i][0] & " readable (got " & $sText & ")")
+    Next
+EndFunc   ;==>_Test_HotkeyText
