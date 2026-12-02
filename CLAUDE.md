@@ -56,7 +56,6 @@ summary comment describing what was implemented.
 - New settings: default/range constants in `Config.au3`, loading in
   `_Config_Load`, the commented line in `_Config_DefaultText`, a field in
   `SettingsGui.au3`, and the README.
-- `TilingWM.example.ini` must match `_Config_DefaultText()` (LF line endings).
 - Add tests for pure functions to `tests/Tests.au3`. Failed tests list their
   names and values in the result message box, so include actual values in
   test names.

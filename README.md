@@ -24,7 +24,7 @@ frame around the active window, a settings window and multiple monitors.
 2. Start `TilingWM.au3` (double click, or right click → *Run Script (x64)*),
    or compile it with Aut2Exe / SciTE (`F7`) and run `TilingWM.exe`.
 3. On the first start `TilingWM.ini` is created next to the script with
-   default values. `TilingWM.example.ini` shows the same content.
+   default values.
 4. All visible application windows are tiled immediately.
 5. Double click the tray icon to open the **settings window**. Quit with
    `Ctrl+Alt+Shift+Q` or via the tray menu (right click) → *Exit*.
