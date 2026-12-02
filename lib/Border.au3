@@ -24,6 +24,10 @@
 ; translucent filled rectangle over the half of a window where the next new
 ; window will go in the manual layout.
 ;
+; A third one, the drop preview (issue #10), highlights the tile, half or
+; work area where a dragged window would go if released now. It is topmost,
+; so the dragged window cannot cover it.
+;
 ; Apply layer: Core decides WHICH window gets the frame; this module only
 ; draws it. _Border_CalcFrame() and _Border_CalcMarker() are pure functions.
 ; =============================================================================
@@ -43,6 +47,11 @@ Global $g_hMarkerWin = 0           ; the preselection marker window
 Global $g_bMarkerVisible = False
 Global $g_iMarkerColor = -1
 Global Const $BORDER_MARKER_ALPHA = 90 ; translucent: the window stays readable
+Global $g_hDropWin = 0             ; the drop preview window
+Global $g_bDropVisible = False
+Global $g_iDropColor = -1
+Global Const $BORDER_DROP_ALPHA = 80
+Global Const $BORDER_HWND_TOPMOST = -1
 
 ; -----------------------------------------------------------------------------
 ; Computes the frame window for a visible window frame [x, y, w, h].
@@ -96,7 +105,7 @@ Func _Border_GetCornerRadius($hTarget)
     Return Round($BORDER_WIN11_RADIUS * $iDpi / 96)
 EndFunc   ;==>_Border_GetCornerRadius
 
-; Creates the frame and marker windows. Called once at startup (before the settings
+; Creates the frame, marker and drop preview windows. Called once at startup (before the settings
 ; window can exist, because GUICreate changes AutoIt's "current" GUI) and
 ; again on first use if that failed.
 Func _Border_Init()
@@ -108,6 +117,15 @@ Func _Border_Init()
         Else
             WinSetTrans($g_hMarkerWin, "", $BORDER_MARKER_ALPHA)
             $g_iMarkerColor = -1
+        EndIf
+    EndIf
+    If $g_hDropWin = 0 Then
+        $g_hDropWin = GUICreate("TilingWM Drop Preview", 1, 1, -32000, -32000, $BORDER_WS_POPUP, $BORDER_WS_EX_EXSTYLE)
+        If $g_hDropWin = 0 Then
+            _LogWarn("Could not create the drop preview.")
+        Else
+            WinSetTrans($g_hDropWin, "", $BORDER_DROP_ALPHA)
+            $g_iDropColor = -1
         EndIf
     EndIf
     If $g_hBorderWin <> 0 Then Return True
@@ -163,7 +181,8 @@ Func __Border_InsertAfter($hTarget)
         $aPrev = DllCall("user32.dll", "hwnd", "GetWindow", "hwnd", $hPrev, "uint", $BORDER_GW_HWNDPREV)
         If @error Or $aPrev[0] = 0 Then Return 0
         $hPrev = $aPrev[0]
-        If String($hPrev) <> String($g_hBorderWin) And String($hPrev) <> String($g_hMarkerWin) Then Return $hPrev
+        If String($hPrev) <> String($g_hBorderWin) And String($hPrev) <> String($g_hMarkerWin) _
+                And String($hPrev) <> String($g_hDropWin) Then Return $hPrev
     WEnd
 EndFunc   ;==>__Border_InsertAfter
 
@@ -187,6 +206,28 @@ Func _Border_HideMarker()
     If $g_hMarkerWin <> 0 Then GUISetState(@SW_HIDE, $g_hMarkerWin)
     $g_bMarkerVisible = False
 EndFunc   ;==>_Border_HideMarker
+
+; -----------------------------------------------------------------------------
+; Shows the drop preview $aRect [x, y, w, h] in colour $iRgb, above all
+; normal windows (also above the window being dragged).
+; -----------------------------------------------------------------------------
+Func _Border_ShowDrop($aRect, $iRgb)
+    If $g_hDropWin = 0 Then Return False
+    If $iRgb <> $g_iDropColor Then
+        GUISetBkColor($iRgb, $g_hDropWin)
+        $g_iDropColor = $iRgb
+    EndIf
+    DllCall("user32.dll", "bool", "SetWindowPos", "hwnd", $g_hDropWin, "hwnd", $BORDER_HWND_TOPMOST, _
+            "int", $aRect[0], "int", $aRect[1], "int", $aRect[2], "int", $aRect[3], "uint", $BORDER_SWP_FLAGS)
+    $g_bDropVisible = True
+    Return True
+EndFunc   ;==>_Border_ShowDrop
+
+Func _Border_HideDrop()
+    If Not $g_bDropVisible Then Return
+    If $g_hDropWin <> 0 Then GUISetState(@SW_HIDE, $g_hDropWin)
+    $g_bDropVisible = False
+EndFunc   ;==>_Border_HideDrop
 
 ; Cuts the frame window to a ring: outer rounded rectangle minus inner one.
 Func __Border_SetRingRegion($aFrame, $iWidth)
@@ -220,6 +261,9 @@ Func _Border_Shutdown()
     If $g_hMarkerWin <> 0 Then GUIDelete($g_hMarkerWin)
     $g_hMarkerWin = 0
     $g_bMarkerVisible = False
+    If $g_hDropWin <> 0 Then GUIDelete($g_hDropWin)
+    $g_hDropWin = 0
+    $g_bDropVisible = False
     $g_bBorderVisible = False
     $g_sBorderShape = ""
 EndFunc   ;==>_Border_Shutdown

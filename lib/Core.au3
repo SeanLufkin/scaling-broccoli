@@ -57,6 +57,7 @@ Global $g_hBorderWnd = 0             ; window that currently shows the active co
 Global $g_sPreselKey = ""
 Global $g_sPreselSide = ""
 Global Const $CORE_PRESEL_RGB = 0xF59E0B ; colour of frame and marker while preselected
+Global Const $CORE_DROP_RGB = 0x3B82F6   ; drop preview colour when the active border colour is off
 ; The last two tiled windows that were active, newest first. A new window
 ; usually becomes active before it is tiled, so the window that was active
 ; before it is the one it splits.
@@ -66,6 +67,10 @@ Global $g_sPrevFocusKey = ""
 ; Window currently dragged by the user (or 0). A record's "Dragging" flag only
 ; counts while it matches this handle; see _Core_IsBeingDragged().
 Global $g_hDragWnd = 0
+; Drop preview while dragging (issue #10): what is shown ("x|y|w|h|colour",
+; "" = hidden) and the action it shows (for the log).
+Global $g_sDropPreviewShown = ""
+Global $g_sDropPreviewAction = ""
 
 ; =============================================================================
 ; Layout selection
@@ -1081,11 +1086,7 @@ EndFunc   ;==>_Core_IsSwapTarget
 
 ; Returns the index into $g_aLastTiles containing the point, or -1.
 Func _Core_HitTestTile($iX, $iY)
-    For $i = 0 To $g_iLastTileCount - 1
-        If $iX >= $g_aLastTiles[$i][1] And $iX < $g_aLastTiles[$i][1] + $g_aLastTiles[$i][3] And _
-                $iY >= $g_aLastTiles[$i][2] And $iY < $g_aLastTiles[$i][2] + $g_aLastTiles[$i][4] Then Return $i
-    Next
-    Return -1
+    Return _Drop_HitTest($g_aLastTiles, $g_iLastTileCount, $iX, $iY)
 EndFunc   ;==>_Core_HitTestTile
 
 ; =============================================================================
@@ -1118,6 +1119,7 @@ Func _Core_CancelDrag()
         _Model_Set($g_hDragWnd, "Dragging", False)
     EndIf
     $g_hDragWnd = 0
+    _Core_HideDropPreview()
 EndFunc   ;==>_Core_CancelDrag
 
 ; -----------------------------------------------------------------------------
@@ -1150,6 +1152,38 @@ Func _Core_OnDragStart($hWnd)
 EndFunc   ;==>_Core_OnDragStart
 
 ; -----------------------------------------------------------------------------
+; What releasing the dragged window $hWnd at the mouse position $aCursor
+; [x, y] does (one of the $DROP_* constants, see Drop.au3). The same decision
+; is used for the drop and for the preview while dragging. Returns via ByRef
+; the tile index under the mouse (-1 = none), the window there that the
+; dragged window would swap with (0 = none) and the monitor under the mouse
+; (-1 = none).
+; -----------------------------------------------------------------------------
+Func _Core_GetDropAction($hWnd, $aCursor, ByRef $iTile, ByRef $hTarget, ByRef $iDropMonitor)
+    $iTile = -1
+    $hTarget = 0
+    $iDropMonitor = -1
+    If IsArray($aCursor) Then
+        $iDropMonitor = _WorkArea_IndexOfPoint($aCursor[0], $aCursor[1])
+        $iTile = _Core_HitTestTile($aCursor[0], $aCursor[1])
+    EndIf
+    ; The tiles are from the last layout pass; the target may have been
+    ; minimized or floated since. Only swap with a window that still
+    ; holds its tile.
+    If $iTile >= 0 And _Core_IsSwapTarget($hWnd, $g_aLastTiles[$iTile][0]) Then $hTarget = $g_aLastTiles[$iTile][0]
+    Local $sDropMonitor = _WorkArea_GetId($iDropMonitor)
+    Local $bOtherMonitor = ($sDropMonitor <> "" And $sDropMonitor <> _Model_Get($hWnd, "Monitor"))
+    ; A changed size means the user resized the window (not checked on another
+    ; monitor, see _Drop_Decide).
+    Local $bResized = False
+    If Not $bOtherMonitor Then
+        Local $aRect = _W32_GetWindowRect($hWnd)
+        $bResized = IsArray($aRect) And _Drop_IsResized($aRect, _Model_Get($hWnd, "DragStartW", 0), _Model_Get($hWnd, "DragStartH", 0))
+    EndIf
+    Return _Drop_Decide($bOtherMonitor, Not _Core_IsNullHandle($hTarget), _Core_IsPreselected($hTarget), $bResized)
+EndFunc   ;==>_Core_GetDropAction
+
+; -----------------------------------------------------------------------------
 ; On release: if the MOUSE (not the window) is over another tile, swap the two
 ; windows in the order (and their monitors). Released on another monitor but
 ; not over a tile, the window joins that monitor. Afterwards the layout is
@@ -1158,52 +1192,83 @@ EndFunc   ;==>_Core_OnDragStart
 ; -----------------------------------------------------------------------------
 Func _Core_OnDragEnd($hWnd)
     If _Core_IsDragWindow($hWnd) Then $g_hDragWnd = 0
+    _Core_HideDropPreview()
     If Not _Model_IsTiled($hWnd) Then Return
     Local $bWasDragging = _Model_Get($hWnd, "Dragging", False)
     _Model_Set($hWnd, "Dragging", False)
 
     If $bWasDragging Then
-        Local $aCursor = _W32_GetCursorPos(), $iDropMonitor = -1, $iTile = -1
-        If IsArray($aCursor) Then
-            $iDropMonitor = _WorkArea_IndexOfPoint($aCursor[0], $aCursor[1])
-            $iTile = _Core_HitTestTile($aCursor[0], $aCursor[1])
-        EndIf
-        ; The tiles are from the last layout pass; the target may have been
-        ; minimized or floated since. Only swap with a window that still
-        ; holds its tile.
-        Local $hTarget = 0
-        If $iTile >= 0 And _Core_IsSwapTarget($hWnd, $g_aLastTiles[$iTile][0]) Then $hTarget = $g_aLastTiles[$iTile][0]
-
-        Local $sDropMonitor = _WorkArea_GetId($iDropMonitor)
-        If $sDropMonitor <> "" And $sDropMonitor <> _Model_Get($hWnd, "Monitor") Then
-            ; Dropped on another monitor: swap with the window under the mouse,
-            ; or join that monitor (at the end of its order). A size change is
-            ; no resize here: moving to a monitor with another scaling resizes
-            ; many windows.
-            If _Core_IsPreselected($hTarget) Then
+        Local $iTile, $hTarget, $iDropMonitor
+        Local $sAction = _Core_GetDropAction($hWnd, _W32_GetCursorPos(), $iTile, $hTarget, $iDropMonitor)
+        _LogDebug("Drop: " & $sAction & " (tile " & $iTile & ", monitor " & $iDropMonitor & ")")
+        Switch $sAction
+            Case $DROP_PRESEL
                 _Core_MoveToPreselection($hWnd)
-            ElseIf Not _Core_IsNullHandle($hTarget) Then
+            Case $DROP_SWAP
                 If _Core_SwapWindows($hWnd, $hTarget) Then _LogInfo("Swapped " & _Core_Describe($hWnd) & " with " & _Core_Describe($hTarget))
-            Else
+            Case $DROP_MONITOR
+                ; Joins that monitor at the end of its order.
                 _Core_MoveToMonitor($hWnd, $iDropMonitor)
-            EndIf
-        Else
-            ; A changed size means the user resized the window: adjustable
-            ; layouts take the new size over (issue #4), the others snap back.
-            Local $aRect = _W32_GetWindowRect($hWnd)
-            Local $bResized = IsArray($aRect) And _
-                    (Abs($aRect[2] - _Model_Get($hWnd, "DragStartW", 0)) > 2 Or Abs($aRect[3] - _Model_Get($hWnd, "DragStartH", 0)) > 2)
-            If $bResized Then
+            Case $DROP_RESIZE
+                ; Adjustable layouts take the new size over (issue #4), the
+                ; others snap back.
                 _Core_ApplyMouseResize($hWnd)
-            ElseIf _Core_IsPreselected($hTarget) Then
-                _Core_MoveToPreselection($hWnd)
-            ElseIf Not _Core_IsNullHandle($hTarget) Then
-                If _Core_SwapWindows($hWnd, $hTarget) Then _LogInfo("Swapped " & _Core_Describe($hWnd) & " with " & _Core_Describe($hTarget))
-            EndIf
-        EndIf
+        EndSwitch
     EndIf
     _Core_Relayout()
 EndFunc   ;==>_Core_OnDragEnd
+
+; -----------------------------------------------------------------------------
+; Drop preview (issue #10): while a tiled window is dragged, highlights what
+; releasing it now would do - the tile it would swap with, the preselected
+; half, or the work area of the monitor it would join. Polled from the main
+; loop (hooks only queue events); cheap when no drag is in progress.
+; Hidden when the drag ends, the mouse button is no longer held (lost end
+; event; keyboard moves get no preview) or the feature is switched off.
+; -----------------------------------------------------------------------------
+Func _Core_UpdateDropPreview()
+    If Not IsHWnd($g_hDragWnd) Then
+        _Core_HideDropPreview()
+        Return
+    EndIf
+    If Not $g_bDropPreview Or Not _Model_Get($g_hDragWnd, "Dragging", False) Or Not _W32_IsPrimaryMouseButtonDown() Then
+        _Core_HideDropPreview()
+        Return
+    EndIf
+    Local $iTile, $hTarget, $iDropMonitor
+    Local $sAction = _Core_GetDropAction($g_hDragWnd, _W32_GetCursorPos(), $iTile, $hTarget, $iDropMonitor)
+    Local $aTile[4] = [0, 0, 0, 0]
+    If $iTile >= 0 Then
+        For $j = 0 To 3
+            $aTile[$j] = $g_aLastTiles[$iTile][$j + 1]
+        Next
+    EndIf
+    If $sAction <> $g_sDropPreviewAction Then
+        _LogDebug("Drop preview: " & $sAction & " (tile " & $iTile & ", monitor " & $iDropMonitor & ")")
+        $g_sDropPreviewAction = $sAction
+    EndIf
+    Local $aRect = _Drop_PreviewRect($sAction, $aTile, _WorkArea_Get($iDropMonitor), $g_sPreselSide)
+    If @error Then
+        __Core_HideDropOverlay() ; nothing to show for this action
+        Return
+    EndIf
+    Local $iRgb = ($sAction = $DROP_PRESEL ? $CORE_PRESEL_RGB : ($g_iActiveBorderRgb >= 0 ? $g_iActiveBorderRgb : $CORE_DROP_RGB))
+    Local $sShown = $aRect[0] & "|" & $aRect[1] & "|" & $aRect[2] & "|" & $aRect[3] & "|" & $iRgb
+    If $sShown = $g_sDropPreviewShown Then Return ; unchanged: do not touch the window
+    If _Border_ShowDrop($aRect, $iRgb) Then $g_sDropPreviewShown = $sShown
+EndFunc   ;==>_Core_UpdateDropPreview
+
+; Hides the preview (drag ended or cancelled, feature off).
+Func _Core_HideDropPreview()
+    $g_sDropPreviewAction = ""
+    __Core_HideDropOverlay()
+EndFunc   ;==>_Core_HideDropPreview
+
+Func __Core_HideDropOverlay()
+    If $g_sDropPreviewShown = "" Then Return
+    _Border_HideDrop()
+    $g_sDropPreviewShown = ""
+EndFunc   ;==>__Core_HideDropOverlay
 
 ; =============================================================================
 ; Order manipulation / floating

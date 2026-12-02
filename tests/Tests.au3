@@ -21,6 +21,7 @@ Opt("MustDeclareVars", 1)
 #include "..\lib\Config.au3"
 #include "..\lib\Apply.au3"
 #include "..\lib\Border.au3"
+#include "..\lib\Drop.au3"
 #include "..\lib\Autostart.au3"
 
 Global $g_iPassed = 0, $g_iFailed = 0
@@ -43,6 +44,7 @@ _Test_Monitors()
 _Test_Manual()
 _Test_HotkeyText()
 _Test_Autostart()
+_Test_Drop()
 
 Global $sSummary = $g_iPassed & " passed, " & $g_iFailed & " failed"
 ConsoleWrite($sSummary & @CRLF)
@@ -700,3 +702,51 @@ Func _Test_Autostart()
             "autostart script: AutoIt with quoted script path (got " & $a[0] & " / " & $a[1] & ")")
     _Assert(StringRight(_Autostart_ShortcutPath(), 13) = "\TilingWM.lnk", "shortcut file name (got " & _Autostart_ShortcutPath() & ")")
 EndFunc   ;==>_Test_Autostart
+
+; Drop decision and preview while dragging (issue #10).
+Func _Test_Drop()
+    ; Two tiles side by side on one monitor, a third on a second monitor.
+    Local $aTiles[3][6] = [[0, 0, 0, 500, 800, 0], [0, 500, 0, 500, 800, 0], [0, 1000, 0, 800, 600, 1]]
+    Local $i = _Drop_HitTest($aTiles, 3, 10, 10)
+    _Assert($i = 0, "drop hit test: inside first tile (got " & $i & ")")
+    $i = _Drop_HitTest($aTiles, 3, 500, 400)
+    _Assert($i = 1, "drop hit test: left edge belongs to second tile (got " & $i & ")")
+    $i = _Drop_HitTest($aTiles, 3, 999, 799)
+    _Assert($i = 1, "drop hit test: last pixel of second tile (got " & $i & ")")
+    $i = _Drop_HitTest($aTiles, 3, 1200, 700)
+    _Assert($i = -1, "drop hit test: below the tile on the second monitor (got " & $i & ")")
+    $i = _Drop_HitTest($aTiles, 2, 1200, 100)
+    _Assert($i = -1, "drop hit test: only the first 2 tiles count (got " & $i & ")")
+
+    Local $aSame[4] = [300, 40, 501, 798], $aBigger[4] = [0, 0, 560, 800]
+    _Assert(Not _Drop_IsResized($aSame, 500, 800), "drop: moved by 300,40 and +-2 px is no resize")
+    _Assert(_Drop_IsResized($aBigger, 500, 800), "drop: 60 px wider is a resize")
+
+    ; _Drop_Decide($bOtherMonitor, $bHasTarget, $bTargetPresel, $bResized)
+    Local $s = _Drop_Decide(False, True, False, False)
+    _Assert($s = $DROP_SWAP, "drop decide: same monitor, over a tile = swap (got " & $s & ")")
+    $s = _Drop_Decide(False, False, False, False)
+    _Assert($s = $DROP_NONE, "drop decide: same monitor, no tile = none (got " & $s & ")")
+    $s = _Drop_Decide(False, True, False, True)
+    _Assert($s = $DROP_RESIZE, "drop decide: resized over a tile = resize (got " & $s & ")")
+    $s = _Drop_Decide(False, True, True, False)
+    _Assert($s = $DROP_PRESEL, "drop decide: same monitor, preselected tile = presel (got " & $s & ")")
+    $s = _Drop_Decide(True, True, False, True)
+    _Assert($s = $DROP_SWAP, "drop decide: other monitor, over a tile, size changed = swap (got " & $s & ")")
+    $s = _Drop_Decide(True, False, False, True)
+    _Assert($s = $DROP_MONITOR, "drop decide: other monitor, no tile = monitor (got " & $s & ")")
+    $s = _Drop_Decide(True, True, True, False)
+    _Assert($s = $DROP_PRESEL, "drop decide: other monitor, preselected tile = presel (got " & $s & ")")
+
+    Local $aTile[4] = [500, 0, 500, 800], $aWork[4] = [1000, 0, 800, 560]
+    Local $a = _Drop_PreviewRect($DROP_SWAP, $aTile, $aWork, "right")
+    _Assert(Not @error And $a[0] = 500 And $a[2] = 500 And $a[3] = 800, "drop preview: swap shows the tile")
+    $a = _Drop_PreviewRect($DROP_PRESEL, $aTile, $aWork, "down")
+    _Assert(Not @error And $a[0] = 500 And $a[1] = 400 And $a[2] = 500 And $a[3] = 400, "drop preview: presel shows the lower half")
+    $a = _Drop_PreviewRect($DROP_MONITOR, $aTile, $aWork, "right")
+    _Assert(Not @error And $a[0] = 1000 And $a[3] = 560, "drop preview: monitor shows the work area")
+    _Drop_PreviewRect($DROP_NONE, $aTile, $aWork, "right")
+    _Assert(@error = 1, "drop preview: none shows nothing")
+    _Drop_PreviewRect($DROP_RESIZE, $aTile, $aWork, "right")
+    _Assert(@error = 1, "drop preview: resize shows nothing")
+EndFunc   ;==>_Test_Drop

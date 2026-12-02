@@ -181,6 +181,15 @@ one splitting the previous one).
   over another tile: the two windows swap places. What counts is the **mouse
   position**, not the window position. Released over its own tile or outside
   any tile, the window simply snaps back.
+- **Drop preview:** while you drag, the tile under the mouse that the window
+  would swap with is highlighted (translucent, in the active border colour).
+  Over another monitor but not over a tile there, the whole work area of that
+  monitor is highlighted: the window would be added to it. In the manual
+  layout, over the preselected window, the preselected half is highlighted
+  in orange. No highlight means the window snaps back. The preview uses the
+  same rules as the drop itself, so what is highlighted is what happens on
+  release. Switch it off in the settings window (*Layout* tab) or with
+  `DropPreview=0`.
 - While a window is being dragged, the layout never moves it.
 - **Resizing** a tiled window with the mouse changes the split in the
   adjustable layouts (see "Layouts"); in the others it snaps back.
@@ -288,7 +297,8 @@ the settings window. It has four tabs:
 - **General** – gaps, re-layout delays, restore on exit, debug logging,
   log file, border colours, the monitor of new windows and *Start TilingWM
   with Windows*
-- **Layout** – layout at startup, main area share and windows in the main area
+- **Layout** – layout at startup, main area share, windows in the main area
+  and the drop preview while dragging
 - **Hotkeys** – the key combination of every action, shown readably
   (`Ctrl+Alt+Left`) and changed by pressing the new combination
 - **Rules** – add, change, remove and reorder rules (first match wins).
@@ -357,6 +367,7 @@ InactiveBorderColor=  ; border of the other managed windows; empty = default
 BorderWidth=4         ; frame around the active window in px; 0 = thin border only
 MasterRatio=50        ; default main area share in % (adjustable layouts)
 MasterCount=1         ; default number of windows in the main area
+DropPreview=1         ; 1 = highlight the drop target while dragging a window
 ```
 
 (Inline comments are shown here for documentation only. In the real INI file,
@@ -435,7 +446,8 @@ lib/
   LayoutManual.au3    split tree of the manual layout (pure)     (layout)
   WorkArea.au3        monitors and their work areas             (layout input)
   Apply.au3           moving windows, Windows 11 frame correction (apply)
-  Border.au3          coloured frame around the active window      (apply)
+  Border.au3          frame around the active window, overlays       (apply)
+  Drop.au3            drag & drop decision and preview area (pure)
   Core.au3            glue: events -> model -> layout -> apply, drag & drop
   Commands.au3        hotkeys and _Cmd_* command functions
   SettingsGui.au3     settings window (writes the INI, then ReloadConfig)
@@ -517,5 +529,4 @@ Add a test for the new function to `tests/Tests.au3`.
 
 ## Not implemented yet
 
-A drop preview while dragging, and per-monitor settings (a different layout
-or different gaps per monitor).
+Per-monitor settings (a different layout or different gaps per monitor).
