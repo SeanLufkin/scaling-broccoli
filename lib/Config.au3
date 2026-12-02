@@ -115,7 +115,9 @@ Func _Config_Load()
     If $sLogFile <> "" And Not StringInStr($sLogFile, ":") And StringLeft($sLogFile, 2) <> "\\" Then
         $sLogFile = @ScriptDir & "\" & $sLogFile
     EndIf
-    _Log_SetFile($sLogFile) ; also writes the messages logged so far
+    ; The log file is only written with debug logging, so a file name left in
+    ; the settings does not keep a log growing in normal use.
+    _Log_SetFile($g_bDebug ? $sLogFile : "") ; also writes the messages logged so far
 
     $g_sLayoutName = StringLower(StringStripWS(IniRead($g_sConfigFile, "General", "Layout", $CFG_DEFAULT_LAYOUT), 3))
     $g_iGap = _Config_ReadInt("General", "Gap", $CFG_DEFAULT_GAP, $CFG_MIN_GAP, $CFG_MAX_GAP)
@@ -323,7 +325,8 @@ Func _Config_DefaultText()
     $s &= "RestoreOnExit=0" & @CRLF
     $s &= "; 1 = write detailed DEBUG messages." & @CRLF
     $s &= "Debug=0" & @CRLF
-    $s &= "; Log file (relative to the script directory). Empty = console output only." & @CRLF
+    $s &= "; Log file (relative to the script directory), only written with Debug=1." & @CRLF
+    $s &= "; At 1 MB it is renamed to <name>.old and a new file is started." & @CRLF
     $s &= "LogFile=" & @CRLF
     $s &= "; Coloured border around the active window (Windows 11), as #RRGGBB. Empty = off." & @CRLF
     $s &= "ActiveBorderColor=" & $CFG_DEFAULT_ACTIVEBORDER & @CRLF

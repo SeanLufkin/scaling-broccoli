@@ -146,7 +146,7 @@ Func _Settings_CreateGeneralTab()
 
     GUICtrlCreateLabel("Log file:", $iLabelX, __Settings_Px(256), __Settings_Px(190), __Settings_Px(20))
     $g_idSetLogFile = GUICtrlCreateInput("", $iFieldX, __Settings_Px(252), __Settings_Px(240), __Settings_Px(22))
-    GUICtrlCreateLabel("Relative to the program folder, e.g. TilingWM.log. Empty = no log file.", _
+    GUICtrlCreateLabel("Only written with debug logging. Relative to the program folder, e.g. TilingWM.log.", _
             $iLabelX, __Settings_Px(282), __Settings_Px(440), __Settings_Px(20))
 
     ; Border colours (issue #2)

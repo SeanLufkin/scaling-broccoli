@@ -312,7 +312,7 @@ DebounceMs=120        ; quiet time before a burst of events triggers one re-layo
 DebounceMaxMs=500     ; maximum delay of a re-layout while events keep arriving
 RestoreOnExit=0       ; 1 = move tiled windows back to their original place on exit
 Debug=0               ; 1 = verbose DEBUG logging
-LogFile=              ; e.g. TilingWM.log; empty = console only
+LogFile=              ; e.g. TilingWM.log; only written with Debug=1
 ActiveBorderColor=#3B82F6  ; border of the active window; empty = off
 InactiveBorderColor=  ; border of the other managed windows; empty = default
 BorderWidth=4         ; frame around the active window in px; 0 = thin border only
@@ -366,9 +366,12 @@ A window is tiled only if all of these conditions hold (`_Filter_Check` /
 
 ## Logging and debugging
 
-Log lines go to the console (visible when the script is run from SciTE) and,
-if `LogFile` is set, to that file. `Debug=1` adds detailed messages about every
-event, filter decision and layout pass. `Ctrl+Alt+D` dumps the window model,
+Log lines go to the console (visible when the script is run from SciTE).
+With `Debug=1` they also go to the file `LogFile` (if set), with detailed
+messages about every event, filter decision and layout pass; without it no
+log file is written, even if a name is set. When the log file grows beyond
+1 MB it is renamed to `<name>.old` (replacing the previous one) and a new file
+is started, so at most about 2 MB are kept. `Ctrl+Alt+D` dumps the window model,
 the tiling order and the last computed tiles.
 
 `tests/Tests.au3` contains unit tests for the side-effect free parts (layout
