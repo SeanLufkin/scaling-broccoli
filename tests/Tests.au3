@@ -222,7 +222,39 @@ Func _Test_Config()
     _Assert(Not _Config_IsValidInt("abc", 0, 200), "text is not a number")
     _Assert(Not _Config_IsValidInt("", 0, 200), "empty is not a number")
     _Assert(UBound($g_aHotkeys) = UBound($CFG_HOTKEY_DEFAULTS), "hotkey table matches defaults")
+    _Test_LogFile()
 EndFunc   ;==>_Test_Config
+
+; LogFile setting: only a plain .log/.txt file name in the base folder (issue #17).
+Func _AssertLogFile($sSetting, $sExpected, $bError)
+    Local $sPath = _Config_ResolveLogFile($sSetting, "C:\TWM")
+    Local $iError = @error
+    _Assert($sPath = $sExpected And ($iError <> 0) = $bError, _
+            "log file '" & $sSetting & "' (got '" & $sPath & "', error " & $iError & ")")
+EndFunc   ;==>_AssertLogFile
+
+Func _Test_LogFile()
+    _AssertLogFile("TilingWM.log", "C:\TWM\TilingWM.log", False)
+    _AssertLogFile(" debug.TXT ", "C:\TWM\debug.TXT", False)
+    _AssertLogFile("", "", False)
+    _AssertLogFile("   ", "", False)
+    _AssertLogFile("..\x.log", "", True)
+    _AssertLogFile("logs\x.log", "", True)
+    _AssertLogFile("logs/x.log", "", True)
+    _AssertLogFile("C:\Temp\x.log", "", True)
+    _AssertLogFile("C:x.log", "", True)
+    _AssertLogFile("\\server\share\x.log", "", True)
+    _AssertLogFile("x.dll", "", True)
+    _AssertLogFile("x.log.dll", "", True)
+    _AssertLogFile("x", "", True)
+    _AssertLogFile(".log", "", True)
+    _AssertLogFile("x..log", "", True)
+    _AssertLogFile("x.log:stream", "", True)
+    _AssertLogFile("x?.log", "", True)
+    _AssertLogFile("NUL.log", "", True)
+    _AssertLogFile("com1.txt", "", True)
+    _Assert(_Config_ResolveLogFile("a.log", "C:\TWM\") = "C:\TWM\a.log", "log file: base folder with trailing backslash")
+EndFunc   ;==>_Test_LogFile
 
 Func _Test_Colors()
     _Assert(_Config_NormalizeColor("#3b82f6") = "#3B82F6", "colour with # is normalised")

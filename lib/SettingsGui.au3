@@ -172,7 +172,7 @@ Func _Settings_CreateGeneralTab()
 
     GUICtrlCreateLabel("Log file:", $iLabelX, __Settings_Px(256), __Settings_Px(190), __Settings_Px(20))
     $g_idSetLogFile = GUICtrlCreateInput("", $iFieldX, __Settings_Px(252), __Settings_Px(240), __Settings_Px(22))
-    GUICtrlCreateLabel("Only written with debug logging. Relative to the program folder, e.g. TilingWM.log.", _
+    GUICtrlCreateLabel("Only written with debug logging. File name only (.log/.txt), e.g. TilingWM.log.", _
             $iLabelX, __Settings_Px(282), __Settings_Px(440), __Settings_Px(20))
 
     ; Border colours (issue #2)
@@ -692,6 +692,8 @@ Func _Settings_SaveAndApply()
     If @error Then $sError &= "Active window border must be a colour like #3B82F6 or empty. "
     Local $sInactiveColor = _Config_NormalizeColor(GUICtrlRead($g_idSetInactiveColor))
     If @error Then $sError &= "Other windows border must be a colour like #808080 or empty. "
+    _Config_ResolveLogFile(GUICtrlRead($g_idSetLogFile), @ScriptDir)
+    If @error Then $sError &= "Log file must be a file name ending in .log or .txt (no folder), e.g. TilingWM.log, or empty. "
 
     ; Hotkeys: no key combination may be used twice (compared in readable
     ; form, so "^!x" and "!^x" count as the same).

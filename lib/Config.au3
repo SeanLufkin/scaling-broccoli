@@ -118,10 +118,9 @@ Func _Config_Load()
     ; Logging first, so that the rest of the loading can be logged.
     $g_bDebug = _Config_ReadInt("General", "Debug", $CFG_DEFAULT_DEBUG, 0, 1) = 1
     $g_sLogFileSetting = StringStripWS(IniRead($g_sConfigFile, "General", "LogFile", $CFG_DEFAULT_LOGFILE), 3)
-    Local $sLogFile = $g_sLogFileSetting
-    If $sLogFile <> "" And Not StringInStr($sLogFile, ":") And StringLeft($sLogFile, 2) <> "\\" Then
-        $sLogFile = @ScriptDir & "\" & $sLogFile
-    EndIf
+    Local $sLogFile = _Config_ResolveLogFile($g_sLogFileSetting, @ScriptDir)
+    If @error Then _LogWarn("Config [General] LogFile='" & $g_sLogFileSetting & "' is not allowed (only a file name " & _
+            "ending in .log or .txt, written to the TilingWM folder), no log file is written")
     ; The log file is only written with debug logging, so a file name left in
     ; the settings does not keep a log growing in normal use.
     _Log_SetFile($g_bDebug ? $sLogFile : "") ; also writes the messages logged so far
@@ -233,6 +232,27 @@ Func _Config_NormalizeColor($sValue)
     Return "#" & StringUpper($aMatch[0])
 EndFunc   ;==>_Config_NormalizeColor
 
+; -----------------------------------------------------------------------------
+; Turns the LogFile setting into the full path of the log file (issue #17).
+; Only a plain file name ending in .log or .txt is accepted; the file is always
+; put into $sBaseDir (the TilingWM folder). Directory parts, drive letters,
+; UNC paths, ".." and reserved device names are rejected, so a changed INI file
+; cannot make an elevated TilingWM write to or rename files elsewhere.
+; Returns the full path, "" for an empty setting, or "" with @error = 1 if the
+; value is not allowed. Pure function.
+; -----------------------------------------------------------------------------
+Func _Config_ResolveLogFile($sSetting, $sBaseDir)
+    Local $sName = StringStripWS($sSetting, 3)
+    If $sName = "" Then Return ""
+    If StringInStr($sName, "..") Then Return SetError(1, 0, "")
+    ; No path separators, drive/stream colons, wildcards or control characters.
+    If StringRegExp($sName, '[\\/:*?"<>|\x00-\x1F]') Then Return SetError(1, 0, "")
+    If Not StringRegExp($sName, "(?i)^.+\.(log|txt)$") Then Return SetError(1, 0, "")
+    If StringRegExp($sName, "(?i)^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)") Then Return SetError(1, 0, "")
+    If StringRight($sBaseDir, 1) = "\" Then $sBaseDir = StringTrimRight($sBaseDir, 1)
+    Return $sBaseDir & "\" & $sName
+EndFunc   ;==>_Config_ResolveLogFile
+
 ; "#RRGGBB" -> 0xRRGGBB, "" -> -1. Pure function.
 Func _Config_ColorToRgb($sColor)
     If $sColor = "" Then Return -1
@@ -342,7 +362,8 @@ Func _Config_DefaultText()
     $s &= "NewWindowMonitor=" & $CFG_DEFAULT_NEWWINDOWMONITOR & @CRLF
     $s &= "; 1 = write detailed DEBUG messages." & @CRLF
     $s &= "Debug=0" & @CRLF
-    $s &= "; Log file (relative to the script directory), only written with Debug=1." & @CRLF
+    $s &= "; Log file name only (e.g. TilingWM.log, must end in .log or .txt), written to the" & @CRLF
+    $s &= "; TilingWM folder. Only written with Debug=1." & @CRLF
     $s &= "; At 1 MB it is renamed to <name>.old and a new file is started." & @CRLF
     $s &= "LogFile=" & @CRLF
     $s &= "; Coloured border around the active window (Windows 11), as #RRGGBB. Empty = off." & @CRLF

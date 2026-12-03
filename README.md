@@ -367,7 +367,7 @@ DebounceMaxMs=500     ; maximum delay of a re-layout while events keep arriving
 RestoreOnExit=0       ; 1 = move tiled windows back to their original place on exit
 NewWindowMonitor=focused ; focused = monitor of the active window; application = where the app opens it
 Debug=0               ; 1 = verbose DEBUG logging
-LogFile=              ; e.g. TilingWM.log; only written with Debug=1
+LogFile=              ; file name only, e.g. TilingWM.log; only written with Debug=1
 ActiveBorderColor=#3B82F6  ; border of the active window; empty = off
 InactiveBorderColor=  ; border of the other managed windows; empty = default
 BorderWidth=4         ; frame around the active window in px; 0 = thin border only
@@ -427,7 +427,11 @@ A window is tiled only if all of these conditions hold (`_Filter_Check` /
 Log lines go to the console (visible when the script is run from SciTE).
 With `Debug=1` they also go to the file `LogFile` (if set), with detailed
 messages about every event, filter decision and layout pass; without it no
-log file is written, even if a name is set. When the log file grows beyond
+log file is written, even if a name is set. `LogFile` is a file name only
+(ending in `.log` or `.txt`, e.g. `TilingWM.log`); it is always written to the
+TilingWM folder. Values with a folder, drive, `..` or another extension are
+ignored with a warning, so a changed INI file cannot make an elevated
+TilingWM write to or rename files elsewhere. When the log file grows beyond
 1 MB it is renamed to `<name>.old` (replacing the previous one) and a new file
 is started, so at most about 2 MB are kept. `Ctrl+Alt+D` dumps the window model,
 the tiling order and the last computed tiles.

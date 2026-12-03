@@ -43,7 +43,7 @@ Opt("GUIOnEventMode", 1)   ; settings window runs in event mode (non-modal)
 #include "lib\Tray.au3"
 
 Global Const $APP_NAME = "TilingWM"
-Global Const $APP_VERSION = "0.15.3"
+Global Const $APP_VERSION = "0.15.4"
 
 _Main()
 
