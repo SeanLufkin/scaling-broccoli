@@ -1696,7 +1696,7 @@ Func _Core_DescribeWindowState($hWnd)
     Local $sState = String($hWnd) & " " & _Model_Get($hWnd, "State") & ": exists=" & _W32_IsWindow($hWnd)
     If Not _W32_IsWindow($hWnd) Then Return $sState
     $sState &= " visible=" & _W32_IsWindowVisible($hWnd) & " minimized=" & _W32_IsIconic($hWnd) & _
-             maximized=" & _W32_IsZoomed($hWnd) & " fullscreen=" & _WorkArea_IsFullscreenWindow($hWnd) & " cloaked=" & _W32_IsCloaked($hWnd) & _
+            " maximized=" & _W32_IsZoomed($hWnd) & " fullscreen=" & _WorkArea_IsFullscreenWindow($hWnd) & " cloaked=" & _W32_IsCloaked($hWnd) & _
             " alpha=" & _W32_GetLayeredAlpha($hWnd) & _
             " style=0x" & Hex(_W32_GetWindowLong($hWnd, $W32_GWL_STYLE), 8) & _
             " exstyle=0x" & Hex(_W32_GetWindowLong($hWnd, $W32_GWL_EXSTYLE), 8)
