@@ -41,6 +41,7 @@ _Test_Neighbors()
 _Test_NewLayouts()
 _Test_LayoutResize()
 _Test_Monitors()
+_Test_Fullscreen()
 _Test_Manual()
 _Test_HotkeyText()
 _Test_Autostart()
@@ -484,6 +485,27 @@ Func _Test_Monitors()
     $g_aOrder = $aSaved
     $g_iOrderCount = $iSavedCount
 EndFunc   ;==>_Test_Monitors
+
+Func _AssertCovers($aMon, $iX, $iY, $iW, $iH, $bExpected, $sName)
+    Local $aRect[4] = [$iX, $iY, $iW, $iH]
+    Local $bGot = _WorkArea_CoversMonitor($aMon, UBound($aMon), $aRect)
+    _Assert($bGot = $bExpected, "fullscreen: " & $sName & " " & $iX & "," & $iY & " " & $iW & "x" & $iH & _
+            " -> " & $bExpected & " (got " & $bGot & ")")
+EndFunc   ;==>_AssertCovers
+
+Func _Test_Fullscreen()
+    ; Same monitors as in _Test_Monitors: 1920x1080 at 0,0 (taskbar 48 px)
+    ; and 2560x1440 at 1920,-200 (no taskbar).
+    Local $aMon[2][$MON_COLS] = [["\\.\DISPLAY1", 0, 0, 1920, 1032, 0, 0, 1920, 1080], _
+            ["\\.\DISPLAY2", 1920, -200, 2560, 1440, 1920, -200, 2560, 1440]]
+    _AssertCovers($aMon, 0, 0, 1920, 1080, True, "rect equal to monitor 1")
+    _AssertCovers($aMon, 0, 0, 1920, 1032, False, "rect equal to work area only")
+    _AssertCovers($aMon, -8, -8, 1936, 1096, True, "rect larger than monitor 1")
+    _AssertCovers($aMon, 1920, -200, 2560, 1440, True, "rect equal to monitor 2")
+    _AssertCovers($aMon, 1928, -192, 2544, 1424, False, "tile with outer gap on monitor 2")
+    _AssertCovers($aMon, 0, 0, 960, 1032, False, "half tile on monitor 1")
+    _AssertCovers($aMon, 1, 0, 1920, 1080, False, "rect one pixel off monitor 1")
+EndFunc   ;==>_Test_Fullscreen
 
 ; Leaves of a tree as text, e.g. "A,B,C".
 Func _TreeText($aTree)

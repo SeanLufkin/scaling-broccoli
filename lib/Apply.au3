@@ -80,17 +80,17 @@ EndFunc   ;==>_Apply_IsProtected
 ;
 ; The move is asynchronous (SWP_ASYNCWINDOWPOS): the request is posted to the
 ; window's thread, so a busy or hung application can never freeze TilingWM.
-; Maximized windows are not touched here: the core keeps them out of the
-; layout until the user restores them.
+; Maximized and fullscreen windows are not touched here: the core keeps them
+; out of the layout until the user restores them or leaves fullscreen.
 ;
 ; Returns True if the window was moved, did not need to move, or was skipped
-; temporarily (hung / maximized). Returns False if the window cannot be moved
+; temporarily (hung / maximized / fullscreen). Returns False if the window cannot be moved
 ; (elevated process while TilingWM runs without admin rights); the caller then
 ; takes it out of the tiling.
 ; -----------------------------------------------------------------------------
 Func _Apply_MoveWindow($hWnd, $aRect)
     If Not _W32_IsWindow($hWnd) Then Return True
-    If _W32_IsZoomed($hWnd) Then Return True
+    If _W32_IsZoomed($hWnd) Or _WorkArea_IsFullscreenWindow($hWnd) Then Return True
     If _W32_IsHungAppWindow($hWnd) Then
         _LogDebug("Skipping hung window " & String($hWnd))
         Return True

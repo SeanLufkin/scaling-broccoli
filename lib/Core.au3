@@ -456,6 +456,9 @@ Func _Core_PrepareForTiling($hWnd)
     _Model_Set($hWnd, "Monitor", _Core_CurrentMonitorId($hWnd))
     Local $bZoomed = _W32_IsZoomed($hWnd)
     _Model_Set($hWnd, "Maximized", $bZoomed)
+    ; A fullscreen window is left alone (it gets no tile until it leaves
+    ; fullscreen); the flag starts as the current state.
+    _Model_Set($hWnd, "Fullscreen", _WorkArea_IsFullscreenWindow($hWnd))
     If $bZoomed And Not _Apply_IsProtected($hWnd) Then
         _LogDebug("Restoring maximized window before tiling: " & _Core_Describe($hWnd))
         _Apply_Unmaximize($hWnd)
@@ -463,9 +466,10 @@ Func _Core_PrepareForTiling($hWnd)
 EndFunc   ;==>_Core_PrepareForTiling
 
 ; -----------------------------------------------------------------------------
-; Maximize / restore by the user. A maximized tiled window keeps its place in
-; the order but gets no tile (the others share the screen behind it); once
-; the user restores it, it is put back into its tile.
+; Maximize / restore and fullscreen (e.g. F11) by the user. A maximized or
+; fullscreen tiled window keeps its place in the order but gets no tile (the
+; others share the screen behind it); once the user restores it or leaves
+; fullscreen, it is put back into its tile.
 ; -----------------------------------------------------------------------------
 Func _Core_OnLocationChanged($hWnd)
     If Not _Model_IsTiled($hWnd) Then Return
@@ -473,14 +477,29 @@ Func _Core_OnLocationChanged($hWnd)
     ; maximized window is minimized, which must not count as "restored".
     If _W32_IsIconic($hWnd) Then Return
     _Core_FollowMonitorChange($hWnd)
+    Local $bChanged = False
     Local $bZoomed = _W32_IsZoomed($hWnd)
-    If $bZoomed = _Model_Get($hWnd, "Maximized", False) Then Return
-    _Model_Set($hWnd, "Maximized", $bZoomed)
-    If $bZoomed Then
-        _LogInfo("Maximized by the user, leaving it maximized: " & _Core_Describe($hWnd))
-    Else
-        _LogInfo("Restored, back to its tile: " & _Core_Describe($hWnd))
+    If $bZoomed <> _Model_Get($hWnd, "Maximized", False) Then
+        _Model_Set($hWnd, "Maximized", $bZoomed)
+        If $bZoomed Then
+            _LogInfo("Maximized by the user, leaving it maximized: " & _Core_Describe($hWnd))
+        Else
+            _LogInfo("Restored, back to its tile: " & _Core_Describe($hWnd))
+        EndIf
+        $bChanged = True
     EndIf
+    Local $bFullscreen = _WorkArea_IsFullscreenWindow($hWnd)
+    If $bFullscreen <> _Model_Get($hWnd, "Fullscreen", False) Then
+        _Model_Set($hWnd, "Fullscreen", $bFullscreen)
+        If $bFullscreen Then
+            _LogInfo("Fullscreen, leaving it alone: " & _Core_Describe($hWnd))
+        Else
+            _LogInfo("Left fullscreen, back to its tile: " & _Core_Describe($hWnd))
+        EndIf
+        $bChanged = True
+    EndIf
+    If Not $bChanged Then Return
+    $g_bBorderOverlayDirty = True
     _Core_RequestLayout()
 EndFunc   ;==>_Core_OnLocationChanged
 
@@ -508,19 +527,28 @@ Func _Core_FollowMonitorChange($hWnd)
     _Core_RequestLayout()
 EndFunc   ;==>_Core_FollowMonitorChange
 
-; Synchronises the "Maximized" flags with reality (after lost events).
+; Synchronises the "Maximized" and "Fullscreen" flags with reality (after
+; lost events).
 Func _Core_SyncMaximizedFlags()
     Local $aKeys = _Model_Keys(), $hWnd
     For $sKey In $aKeys
         $hWnd = _Model_KeyToHwnd($sKey)
-        If _Model_IsTiled($hWnd) Then _Model_Set($hWnd, "Maximized", _W32_IsZoomed($hWnd))
+        If Not _Model_IsTiled($hWnd) Then ContinueLoop
+        _Model_Set($hWnd, "Maximized", _W32_IsZoomed($hWnd))
+        _Model_Set($hWnd, "Fullscreen", _WorkArea_IsFullscreenWindow($hWnd))
     Next
 EndFunc   ;==>_Core_SyncMaximizedFlags
 
+; True if the user maximized the window or switched it to fullscreen (F11):
+; it keeps the whole screen and is neither moved nor framed by TilingWM.
+Func _Core_IsMaximizedOrFullscreen($hWnd)
+    Return _W32_IsZoomed($hWnd) Or _WorkArea_IsFullscreenWindow($hWnd)
+EndFunc   ;==>_Core_IsMaximizedOrFullscreen
+
 ; True if a tiled window takes part in the layout right now: present
-; (not minimized, hidden or cloaked) and not maximized by the user.
+; (not minimized, hidden or cloaked) and not maximized or fullscreen.
 Func _Core_GetsTile($hWnd)
-    Return _Filter_IsPresent($hWnd) And Not _W32_IsZoomed($hWnd)
+    Return _Filter_IsPresent($hWnd) And Not _Core_IsMaximizedOrFullscreen($hWnd)
 EndFunc   ;==>_Core_GetsTile
 
 ; -----------------------------------------------------------------------------
@@ -970,7 +998,7 @@ Func _Core_UpdatePreselMarker()
         Return
     EndIf
     Local $hWnd = _Model_KeyToHwnd($g_sPreselKey)
-    If Not _Model_Has($hWnd) Or Not _Filter_IsPresent($hWnd) Or _W32_IsZoomed($hWnd) Then
+    If Not _Model_Has($hWnd) Or Not _Filter_IsPresent($hWnd) Or _Core_IsMaximizedOrFullscreen($hWnd) Then
         _Border_HideMarker()
         Return
     EndIf
@@ -1593,13 +1621,13 @@ EndFunc   ;==>_Core_UpdateFocusBorder
 ; -----------------------------------------------------------------------------
 ; Shows the wide frame (Border.au3) around the active managed window, or hides
 ; it when there is none, the feature is off, or the window is minimized,
-; hidden, cloaked or maximized (a maximized window has no room for a frame).
+; hidden, cloaked, maximized or fullscreen (no room for a frame).
 ; -----------------------------------------------------------------------------
 Func _Core_UpdateBorderOverlay()
     $g_bBorderOverlayDirty = False
     _Core_UpdatePreselMarker()
     If $g_iBorderWidth <= 0 Or $g_iActiveBorderRgb < 0 Or _Core_IsNullHandle($g_hBorderWnd) _
-            Or Not _Model_Has($g_hBorderWnd) Or Not _Filter_IsPresent($g_hBorderWnd) Or _W32_IsZoomed($g_hBorderWnd) Then
+            Or Not _Model_Has($g_hBorderWnd) Or Not _Filter_IsPresent($g_hBorderWnd) Or _Core_IsMaximizedOrFullscreen($g_hBorderWnd) Then
         _Border_Hide()
         Return
     EndIf
@@ -1668,7 +1696,7 @@ Func _Core_DescribeWindowState($hWnd)
     Local $sState = String($hWnd) & " " & _Model_Get($hWnd, "State") & ": exists=" & _W32_IsWindow($hWnd)
     If Not _W32_IsWindow($hWnd) Then Return $sState
     $sState &= " visible=" & _W32_IsWindowVisible($hWnd) & " minimized=" & _W32_IsIconic($hWnd) & _
-            " maximized=" & _W32_IsZoomed($hWnd) & " cloaked=" & _W32_IsCloaked($hWnd) & _
+             maximized=" & _W32_IsZoomed($hWnd) & " fullscreen=" & _WorkArea_IsFullscreenWindow($hWnd) & " cloaked=" & _W32_IsCloaked($hWnd) & _
             " alpha=" & _W32_GetLayeredAlpha($hWnd) & _
             " style=0x" & Hex(_W32_GetWindowLong($hWnd, $W32_GWL_STYLE), 8) & _
             " exstyle=0x" & Hex(_W32_GetWindowLong($hWnd, $W32_GWL_EXSTYLE), 8)
@@ -1697,7 +1725,7 @@ Func _Core_DumpState()
     For $i = 0 To _Order_Count() - 1
         $hWnd = _Order_Get($i)
         _LogInfo("  order[" & $i & "] on " & _Model_Get($hWnd, "Monitor") & " " & _Core_Describe($hWnd) & _
-                (_Core_GetsTile($hWnd) ? "" : " (no tile: minimized, hidden or maximized)"))
+                (_Core_GetsTile($hWnd) ? "" : " (no tile: minimized, hidden, maximized or fullscreen)"))
     Next
     Local $aKeys = _Model_Keys()
     For $sKey In $aKeys

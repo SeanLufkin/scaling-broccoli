@@ -126,6 +126,22 @@ Func _WorkArea_IndexOfWindow($hWnd)
     Return _WorkArea_IndexOfId($aInfo[0])
 EndFunc   ;==>_WorkArea_IndexOfWindow
 
+; -----------------------------------------------------------------------------
+; True if a window is in fullscreen mode (e.g. F11 in a browser or Windows
+; Terminal, a fullscreen video): not maximized, no caption, and its window
+; rectangle covers a whole monitor (not just the work area). Such windows
+; remove their caption and frame themselves and are not maximized, so
+; IsZoomed does not see them.
+; -----------------------------------------------------------------------------
+Func _WorkArea_IsFullscreenWindow($hWnd)
+    If _W32_IsZoomed($hWnd) Or _W32_IsIconic($hWnd) Then Return False
+    Local $iStyle = _W32_GetWindowLong($hWnd, $W32_GWL_STYLE)
+    If BitAND($iStyle, $W32_WS_CAPTION) = $W32_WS_CAPTION Then Return False
+    Local $aRect = _W32_GetWindowRect($hWnd)
+    If @error Or Not IsArray($aRect) Then Return False
+    Return _WorkArea_CoversMonitor($g_aMonitors, _WorkArea_Count(), $aRect)
+EndFunc   ;==>_WorkArea_IsFullscreenWindow
+
 ; Index of the monitor that contains a point, or -1.
 Func _WorkArea_IndexOfPoint($iX, $iY)
     Return _WorkArea_FindMonitorAt($g_aMonitors, _WorkArea_Count(), $iX, $iY)
@@ -168,6 +184,25 @@ Func _WorkArea_FindMonitorAt($aMonitors, $iCount, $iX, $iY)
     Next
     Return -1
 EndFunc   ;==>_WorkArea_FindMonitorAt
+
+; -----------------------------------------------------------------------------
+; True if the rectangle $aRect ([x, y, w, h]) covers the whole rectangle of
+; one of the monitors (not just its work area). $aMonitors has the layout of
+; $g_aMonitors; $iCount valid rows.
+; -----------------------------------------------------------------------------
+Func _WorkArea_CoversMonitor($aMonitors, $iCount, $aRect)
+    If Not IsArray($aRect) Or UBound($aRect) < 4 Then Return False
+    Local $iMx, $iMy
+    For $i = 0 To $iCount - 1
+        $iMx = $aMonitors[$i][$MON_RECT]
+        $iMy = $aMonitors[$i][$MON_RECT + 1]
+        If $aMonitors[$i][$MON_RECT + 2] <= 0 Or $aMonitors[$i][$MON_RECT + 3] <= 0 Then ContinueLoop
+        If $aRect[0] <= $iMx And $aRect[1] <= $iMy And _
+                $aRect[0] + $aRect[2] >= $iMx + $aMonitors[$i][$MON_RECT + 2] And _
+                $aRect[1] + $aRect[3] >= $iMy + $aMonitors[$i][$MON_RECT + 3] Then Return True
+    Next
+    Return False
+EndFunc   ;==>_WorkArea_CoversMonitor
 
 ; True if one of the first $iCount rows of $aMonitors has the id $sId.
 Func __WorkArea_HasId($aMonitors, $iCount, $sId)

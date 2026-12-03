@@ -213,6 +213,12 @@ window yourself (`Win+Up`, double click on the title bar, maximize button),
 TilingWM respects that: the window stays maximized and the other windows share
 the screen behind it. As soon as you restore it, it returns to its tile.
 
+Fullscreen windows are handled the same way: if you switch a tiled window to
+fullscreen (`F11` in a browser or Windows Terminal, the fullscreen button of a
+video), TilingWM does not move it and hides the active window frame. A window
+counts as fullscreen when it has no title bar and covers the whole monitor
+(not just the work area). When it leaves fullscreen, it returns to its tile.
+
 ## Active window border
 
 The active window gets a coloured frame (default: blue `#3B82F6`, 4 pixels),
@@ -222,8 +228,8 @@ so you can see at a glance which window has the focus.
   rounded corners that match Windows 11 windows (square on Windows 10). Keep
   `BorderWidth` less than or equal to `Gap`, otherwise it overlaps the
   neighbouring window (it is click-through, though). It follows the window
-  while you drag it and disappears while the window is minimized or
-  maximized.
+  while you drag it and disappears while the window is minimized,
+  maximized or fullscreen.
 - On Windows 11 the window's own (1 pixel) border is coloured as well. With
   `BorderWidth=0` only this thin border is shown.
 - All other managed windows keep the Windows default border, or get

@@ -23,7 +23,9 @@
 ;              of the last tile it was moved to)
 ;   Runtime  : Dragging, DragStartW, DragStartH,
 ;              Maximized (last known maximized state; a tiled window that the
-;              user maximizes stays maximized and gets no tile meanwhile)
+;              user maximizes stays maximized and gets no tile meanwhile),
+;              Fullscreen (last known fullscreen state, e.g. F11; handled like
+;              Maximized)
 ;
 ; This file contains no Win32 calls except reading the current placement in
 ; _Model_SaveGeometry() and IsWindow in _Model_PruneDead().
@@ -130,6 +132,7 @@ Func _Model_Add($hWnd, $sProcess, $sClass, $sTitle)
     $oRec.Item("DragStartW") = 0
     $oRec.Item("DragStartH") = 0
     $oRec.Item("Maximized") = False
+    $oRec.Item("Fullscreen") = False
 
     $g_oWindows.Add($sKey, $oRec)
     Return $oRec
