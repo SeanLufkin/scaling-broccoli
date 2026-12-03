@@ -487,6 +487,9 @@ Windows 11 draws invisible resize borders around windows. `Apply.au3` measures
 them by comparing `GetWindowRect` with `DWMWA_EXTENDED_FRAME_BOUNDS` and
 enlarges the target rectangle accordingly, so tiles line up exactly. The
 process is per-monitor DPI aware, so all coordinates are physical pixels.
+The settings window is the exception: it is created DPI unaware and scaled by
+Windows to the monitor it is on, so it has the right size even after docking
+a laptop or changing the display scaling without signing in again.
 
 ## Adding a new layout
 

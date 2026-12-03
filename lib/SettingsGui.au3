@@ -37,7 +37,7 @@ Global Const $SET_SS_SUNKEN = 0x1000
 
 ; --- State --------------------------------------------------------------------------
 Global $g_hSettingsGui = 0
-Global $g_fSettingsScale = 1.0     ; DPI scale factor for coordinates
+Global $g_fSettingsScale = 1.0     ; DPI scale factor for coordinates (fallback only)
 Global $g_idSetStatus = 0
 Global Const $SET_RULE_ACTIONS = $RULE_ACTION_FLOAT & "|" & $RULE_ACTION_TILE & "|" & $RULE_ACTION_IGNORE
 Global $g_sSetLayoutItems = ""     ; "|"-separated layout names for the combo box
@@ -99,7 +99,7 @@ Func _Settings_Open()
         Return
     EndIf
 
-    $g_fSettingsScale = _Settings_GetDpiScale()
+    Local $hDpiPrev = __Settings_BeginDpiUnaware()
     $g_hSettingsGui = GUICreate("TilingWM Settings", __Settings_Px(500), __Settings_Px(686))
     GUISetOnEvent($GUI_EVENT_CLOSE, "_Settings_OnCancel", $g_hSettingsGui)
 
@@ -128,6 +128,8 @@ Func _Settings_Open()
     GUICtrlSetState($idSave, $GUI_DEFBUTTON)
     Local $idCancel = GUICtrlCreateButton("Cancel", __Settings_Px(414), __Settings_Px(648), __Settings_Px(78), __Settings_Px(28))
     GUICtrlSetOnEvent($idCancel, "_Settings_OnCancel")
+
+    _W32_RestoreThreadDpiAwareness($hDpiPrev) ; all windows and controls exist now
 
     _Settings_LoadCurrentValues()
     GUISetState(@SW_SHOW, $g_hSettingsGui)
@@ -934,7 +936,7 @@ EndFunc   ;==>_Settings_ApplyRecorded
 ; Windows. Non-modal (tiling keeps working); the answer only pushes a command.
 Func _Settings_AskAutostart()
     If $g_hAskAutostartGui <> 0 Then Return
-    $g_fSettingsScale = _Settings_GetDpiScale()
+    Local $hDpiPrev = __Settings_BeginDpiUnaware()
     $g_hAskAutostartGui = GUICreate("TilingWM", __Settings_Px(420), __Settings_Px(150), -1, -1, -1, 0x00000008) ; WS_EX_TOPMOST
     GUISetOnEvent($GUI_EVENT_CLOSE, "_Settings_OnAskAutostartNo", $g_hAskAutostartGui)
     GUICtrlCreateLabel("Start TilingWM automatically when you sign in to Windows?" & @CRLF & @CRLF & _
@@ -945,6 +947,7 @@ Func _Settings_AskAutostart()
     Local $idNo = GUICtrlCreateButton("No", __Settings_Px(316), __Settings_Px(108), __Settings_Px(88), __Settings_Px(28))
     GUICtrlSetOnEvent($idNo, "_Settings_OnAskAutostartNo")
     GUICtrlSetState($idNo, $GUI_DEFBUTTON)
+    _W32_RestoreThreadDpiAwareness($hDpiPrev)
     GUISetState(@SW_SHOW, $g_hAskAutostartGui)
     _LogInfo("First start: asking whether to start TilingWM with Windows.")
 EndFunc   ;==>_Settings_AskAutostart
@@ -969,9 +972,23 @@ EndFunc   ;==>_Settings_CloseAskAutostart
 ; Helpers
 ; =============================================================================
 
-; Scales a coordinate from 96 DPI to the system DPI. TilingWM is DPI aware,
-; so Windows does not scale the window; fonts do follow the DPI, therefore
-; positions and sizes must be scaled as well.
+; The settings windows are created while the thread is DPI unaware: they are
+; laid out at 96 DPI and Windows scales them to the DPI of the monitor they
+; are on (also when they are moved to another monitor). The system DPI is
+; not used, because it is fixed at sign-in and is wrong after docking or
+; changing the scaling. Must be followed by _W32_RestoreThreadDpiAwareness
+; once the window and all its controls exist, because the rest of TilingWM
+; works with physical pixels.
+; Fallback (API not available): scale coordinates to the system DPI, which
+; the fonts follow as well.
+Func __Settings_BeginDpiUnaware()
+    Local $hPrevious = _W32_BeginThreadDpiUnaware()
+    $g_fSettingsScale = ($hPrevious = 0 ? _Settings_GetDpiScale() : 1.0)
+    Return $hPrevious
+EndFunc   ;==>__Settings_BeginDpiUnaware
+
+; Scales a coordinate from 96 DPI by $g_fSettingsScale (1.0 unless the
+; fallback above is active).
 Func __Settings_Px($iValue)
     Return Round($iValue * $g_fSettingsScale)
 EndFunc   ;==>_S

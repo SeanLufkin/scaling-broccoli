@@ -48,7 +48,9 @@ Global Const $W32_SPI_GETWORKAREA = 0x0030
 Global Const $W32_MONITOR_DEFAULTTONEAREST = 2
 Global Const $W32_MONITORINFOF_PRIMARY = 1
 Global Const $W32_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+Global Const $W32_DPI_AWARENESS_CONTEXT_UNAWARE = -1
 Global Const $W32_DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
+Global Const $W32_DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED = -5
 Global Const $W32_tagRECT = "long Left;long Top;long Right;long Bottom"
 Global Const $W32_tagPOINT = "long X;long Y"
 Global Const $W32_tagWINDOWPLACEMENT = "uint Length;uint Flags;uint ShowCmd;long MinX;long MinY;long MaxX;long MaxY;" & _
@@ -430,6 +432,27 @@ Func _W32_GetDpiAwareness()
     If @error Then Return -1
     Return $aRet[0]
 EndFunc   ;==>_W32_GetDpiAwareness
+
+; Makes this thread DPI unaware, so that windows created from now on are laid
+; out at 96 DPI and scaled by Windows to the DPI of whichever monitor they are
+; on. Prefers the GDI-scaled mode (Windows 10 1809+), which keeps text sharp.
+; Returns the previous context for _W32_RestoreThreadDpiAwareness, or 0 if the
+; thread awareness could not be changed (API not available).
+Func _W32_BeginThreadDpiUnaware()
+    Local $aRet = DllCall("user32.dll", "handle", "SetThreadDpiAwarenessContext", _
+            "int_ptr", $W32_DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED)
+    If Not @error And $aRet[0] Then Return $aRet[0]
+    $aRet = DllCall("user32.dll", "handle", "SetThreadDpiAwarenessContext", _
+            "int_ptr", $W32_DPI_AWARENESS_CONTEXT_UNAWARE)
+    If Not @error And $aRet[0] Then Return $aRet[0]
+    Return 0
+EndFunc   ;==>_W32_BeginThreadDpiUnaware
+
+; Restores the thread DPI awareness returned by _W32_BeginThreadDpiUnaware.
+Func _W32_RestoreThreadDpiAwareness($hPrevious)
+    If $hPrevious = 0 Then Return
+    DllCall("user32.dll", "handle", "SetThreadDpiAwarenessContext", "handle", $hPrevious)
+EndFunc   ;==>_W32_RestoreThreadDpiAwareness
 
 ; -----------------------------------------------------------------------------
 ; Keyboard (settings window, issue #3)

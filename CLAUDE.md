@@ -81,6 +81,10 @@ summary comment describing what was implemented.
   / `HIDE` and re-tile on every close/hide event.
 - Windows 11 windows have rounded corners (8 px at 100 %); the process is
   per-monitor DPI aware, so all coordinates are physical pixels.
+- Exception: the settings windows are created while the thread is DPI
+  unaware (`__Settings_BeginDpiUnaware`), so Windows scales them to the
+  monitor they are on. Do not use the system DPI for sizing: it is fixed at
+  sign-in and wrong after docking a laptop or changing the scaling.
 - Own windows (settings, border frame) are never managed (`own process`
   filter). Overlay windows must be click-through, non-activating tool
   windows; use alpha 254, not 255, so applications that pause painting when
