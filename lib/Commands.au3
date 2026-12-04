@@ -117,14 +117,14 @@ Func _Cmd_ToggleFloat($hWnd)
 EndFunc   ;==>_Cmd_ToggleFloat
 
 Func _Cmd_NextLayout($hWnd)
-    #forceref $hWnd
     _Core_NextLayout()
+    _Core_ShowLayoutHint($hWnd)
     _Core_Relayout()
 EndFunc   ;==>_Cmd_NextLayout
 
 Func _Cmd_PrevLayout($hWnd)
-    #forceref $hWnd
     _Core_PrevLayout()
+    _Core_ShowLayoutHint($hWnd)
     _Core_Relayout()
 EndFunc   ;==>_Cmd_PrevLayout
 
@@ -206,7 +206,11 @@ Func _Cmd_ReloadConfig($hWnd)
     _Core_InitLayoutParams() ; keeps the user's adjustments unless the defaults changed
     ; Switch only if the startup layout was changed, so a layout chosen with
     ; the hotkeys survives saving the settings.
-    If $g_sLayoutName <> $sOldStartLayout Then _Core_SelectLayout($g_sLayoutName)
+    If $g_sLayoutName <> $sOldStartLayout Then
+        _Core_SelectLayout($g_sLayoutName)
+        _Core_ShowLayoutHint(_W32_GetForegroundWindow())
+    EndIf
+    If Not $g_bShowLayoutHint Then _Osd_Hide()
     _Core_ReapplyRules()
     _Core_FullRescan() ; windows that a changed rule now allows
     _Core_Relayout()

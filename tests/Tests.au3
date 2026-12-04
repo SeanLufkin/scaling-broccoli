@@ -22,6 +22,7 @@ Opt("MustDeclareVars", 1)
 #include "..\lib\Apply.au3"
 #include "..\lib\Border.au3"
 #include "..\lib\Drop.au3"
+#include "..\lib\Osd.au3"
 #include "..\lib\Autostart.au3"
 
 Global $g_iPassed = 0, $g_iFailed = 0
@@ -46,6 +47,7 @@ _Test_Manual()
 _Test_HotkeyText()
 _Test_Autostart()
 _Test_Drop()
+_Test_Osd()
 
 Global $sSummary = $g_iPassed & " passed, " & $g_iFailed & " failed"
 ConsoleWrite($sSummary & @CRLF)
@@ -804,3 +806,60 @@ Func _Test_Drop()
     _Drop_PreviewRect($DROP_RESIZE, $aTile, $aWork, "right")
     _Assert(@error = 1, "drop preview: resize shows nothing")
 EndFunc   ;==>_Test_Drop
+
+Func _Test_Osd()
+    Local $aArea[4] = [1920, 0, 1000, 800]
+    Local $a = _Osd_CalcRect($aArea, 200, 30, 96)
+    _Assert($a[2] = 200 + 2 * $OSD_PAD_X And $a[3] = 30 + 2 * $OSD_PAD_Y, "osd rect 96 dpi: size = text + padding (got " & $a[2] & "x" & $a[3] & ")")
+    _Assert($a[0] = 1920 + Int((1000 - $a[2]) / 2) And $a[1] = Int((800 - $a[3]) / 2), "osd rect: centred on the area (got " & $a[0] & "," & $a[1] & ")")
+    _Assert($a[4] = $OSD_RADIUS, "osd rect 96 dpi: radius (got " & $a[4] & ")")
+    $a = _Osd_CalcRect($aArea, 200, 30, 144)
+    _Assert($a[2] = 200 + 2 * Round($OSD_PAD_X * 1.5) And $a[4] = Round($OSD_RADIUS * 1.5), _
+            "osd rect 144 dpi: padding and radius scaled (got w=" & $a[2] & " r=" & $a[4] & ")")
+    $a = _Osd_CalcRect($aArea, 5000, 30, 96)
+    _Assert($a[2] = 1000 And $a[0] = 1920, "osd rect: never wider than the area (got x=" & $a[0] & " w=" & $a[2] & ")")
+    $a = _Osd_CalcRect($aArea, 200, 30, 0)
+    _Assert($a[2] = 200 + 2 * $OSD_PAD_X, "osd rect: dpi 0 counts as 96 (got w=" & $a[2] & ")")
+
+    Local $i = _Osd_AlphaAt(0, 1000, 200, 230)
+    _Assert($i = 230, "osd alpha: full at start (got " & $i & ")")
+    $i = _Osd_AlphaAt(999, 1000, 200, 230)
+    _Assert($i = 230, "osd alpha: full until the timeout (got " & $i & ")")
+    $i = _Osd_AlphaAt(1100, 1000, 200, 230)
+    _Assert($i = 115, "osd alpha: half way through the fade (got " & $i & ")")
+    $i = _Osd_AlphaAt(1199.9, 1000, 200, 230)
+    _Assert($i = 1, "osd alpha: still visible just before the end (got " & $i & ")")
+    $i = _Osd_AlphaAt(1200, 1000, 200, 230)
+    _Assert($i = 0, "osd alpha: hidden after the fade (got " & $i & ")")
+    $i = _Osd_AlphaAt(1000, 1000, 0, 230)
+    _Assert($i = 0, "osd alpha: no fade hides at the timeout (got " & $i & ")")
+
+    Local $s = _Osd_RatioText(0.55)
+    _Assert($s = "Main area 55 %", "osd text ratio (got '" & $s & "')")
+    $s = _Osd_MastersText(1)
+    _Assert($s = "Main area: 1 window", "osd text 1 master (got '" & $s & "')")
+    $s = _Osd_MastersText(3)
+    _Assert($s = "Main area: 3 windows", "osd text 3 masters (got '" & $s & "')")
+    $s = _Osd_ShareText(0.6)
+    _Assert($s = "Window 60 %", "osd text share (got '" & $s & "')")
+    $s = _Osd_SplitText($TREE_STACKED)
+    _Assert($s = "Split: on top of each other", "osd text stacked (got '" & $s & "')")
+    $s = _Osd_SplitText($TREE_SIDE_BY_SIDE)
+    _Assert($s = "Split: side by side", "osd text side by side (got '" & $s & "')")
+
+    ; Manual layout helpers used by the hints.
+    Local $aTree = _Tree_New()
+    _Tree_Insert($aTree, "A", "", "right")
+    _Assert(_Tree_SplitDirection($aTree, "A") = "", "tree split direction: single window has none")
+    _Assert(_Tree_Share($aTree, "A") = -1, "tree share: single window has none")
+    _Tree_Insert($aTree, "B", "A", "right", 0.6)
+    $s = _Tree_SplitDirection($aTree, "B")
+    _Assert($s = $TREE_SIDE_BY_SIDE, "tree split direction: right = side by side (got " & $s & ")")
+    Local $f = _Tree_Share($aTree, "A")
+    _Assert($f = 0.6, "tree share: first window 0.6 (got " & $f & ")")
+    $f = _Tree_Share($aTree, "B")
+    _Assert($f = 0.4, "tree share: second window 0.4 (got " & $f & ")")
+    _Tree_ToggleSplit($aTree, "B")
+    $s = _Tree_SplitDirection($aTree, "A")
+    _Assert($s = $TREE_STACKED, "tree split direction after toggle = stacked (got " & $s & ")")
+EndFunc   ;==>_Test_Osd

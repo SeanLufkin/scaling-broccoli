@@ -328,6 +328,23 @@ Func _Tree_AdjustRatio(ByRef $aTree, $sKey, $fDelta)
     Return True
 EndFunc   ;==>_Tree_AdjustRatio
 
+; Direction ($TREE_SIDE_BY_SIDE / $TREE_STACKED) of the split that contains the
+; window, or "" if it is not in a split. Pure function.
+Func _Tree_SplitDirection($aTree, $sKey)
+    Local $iParent = __Tree_ParentOf($aTree, $sKey)
+    If $iParent < 0 Then Return ""
+    Return $aTree[$iParent][$TREE_VALUE]
+EndFunc   ;==>_Tree_SplitDirection
+
+; Share (0..1) of the window in the split that contains it, or -1 if it is
+; not in a split. Pure function.
+Func _Tree_Share($aTree, $sKey)
+    Local $iParent = __Tree_ParentOf($aTree, $sKey)
+    If $iParent < 0 Then Return -1
+    If $aTree[$iParent][$TREE_FIRST] = _Tree_FindLeaf($aTree, $sKey) Then Return $aTree[$iParent][$TREE_RATIO]
+    Return Round(1 - $aTree[$iParent][$TREE_RATIO], 3)
+EndFunc   ;==>_Tree_Share
+
 ; Sets every split back to 0.5.
 Func _Tree_ResetRatios(ByRef $aTree)
     For $i = 1 To UBound($aTree) - 1

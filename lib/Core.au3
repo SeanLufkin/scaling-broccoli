@@ -96,6 +96,28 @@ Func _Core_PrevLayout()
 EndFunc   ;==>_Core_PrevLayout
 
 ; =============================================================================
+; On-screen hint (issue #15)
+; =============================================================================
+
+; -----------------------------------------------------------------------------
+; Shows $sText briefly (Osd.au3) on the monitor a command acts on: the monitor
+; of window $hWnd, or the one under the mouse. Only for changes the user made
+; while TilingWM runs, never at startup. Off with ShowLayoutHint=0.
+; -----------------------------------------------------------------------------
+Func _Core_ShowHint($hWnd, $sText)
+    If Not $g_bShowLayoutHint Then Return
+    Local $iMonitor = _WorkArea_IndexOfId(_Core_CommandMonitor($hWnd))
+    If $iMonitor < 0 Then $iMonitor = 0
+    _Osd_Show($sText, _WorkArea_Get($iMonitor))
+EndFunc   ;==>_Core_ShowHint
+
+; Shows the name of the active layout (after NextLayout / PrevLayout or a
+; layout change in the settings).
+Func _Core_ShowLayoutHint($hWnd)
+    _Core_ShowHint($hWnd, _Layout_GetName($g_iLayoutIndex))
+EndFunc   ;==>_Core_ShowLayoutHint
+
+; =============================================================================
 ; Layout parameters (issue #4)
 ; =============================================================================
 
@@ -160,6 +182,7 @@ Func _Core_AdjustRatio($hWnd, $fDelta)
         $aView[$LAYOUT_P_TREE] = $aTree
         _Core_StoreManualView($sMonitor, $aView)
         _LogInfo(_Core_DescribeLayoutOn($sMonitor) & ": " & _Core_DescribeParams(_Core_GetParams($sMonitor)))
+        _Core_ShowHint($hWnd, _Osd_ShareText(_Tree_Share($aTree, _Model_Key($hWnd))))
         _Core_Relayout()
         Return
     EndIf
@@ -167,6 +190,7 @@ Func _Core_AdjustRatio($hWnd, $fDelta)
     $aParams[$LAYOUT_P_RATIO] = _Layout_ClampRatio(Round($aParams[$LAYOUT_P_RATIO] + $fDelta, 3))
     _Core_SetParams($sMonitor, $aParams)
     _LogInfo(_Core_DescribeLayoutOn($sMonitor) & ": " & _Core_DescribeParams($aParams))
+    _Core_ShowHint($hWnd, _Osd_RatioText($aParams[$LAYOUT_P_RATIO]))
     _Core_Relayout()
 EndFunc   ;==>_Core_AdjustRatio
 
@@ -178,6 +202,7 @@ Func _Core_AdjustMasters($hWnd, $iDelta)
     $aParams[$LAYOUT_P_MASTERS] = _Layout_ClampMasters($aParams[$LAYOUT_P_MASTERS] + $iDelta)
     _Core_SetParams($sMonitor, $aParams)
     _LogInfo(_Core_DescribeLayoutOn($sMonitor) & ": " & _Core_DescribeParams($aParams))
+    _Core_ShowHint($hWnd, _Osd_MastersText($aParams[$LAYOUT_P_MASTERS]))
     _Core_Relayout()
 EndFunc   ;==>_Core_AdjustMasters
 
@@ -192,11 +217,13 @@ Func _Core_ResetLayoutParams($hWnd)
         $aParams[$LAYOUT_P_TREE] = $aTree
         _Core_SetParams($sMonitor, $aParams)
         _LogInfo(_Core_DescribeLayoutOn($sMonitor) & " reset: " & _Core_DescribeParams($aParams))
+        _Core_ShowHint($hWnd, _Osd_ResetText())
         _Core_Relayout()
         Return
     EndIf
     _Core_SetParams($sMonitor, _Layout_DefaultParams($g_iMasterRatioPct / 100, $g_iMasterCount))
     _LogInfo(_Core_DescribeLayoutOn($sMonitor) & " reset: " & _Core_DescribeParams(_Core_GetParams($sMonitor)))
+    _Core_ShowHint($hWnd, _Osd_ResetText())
     _Core_Relayout()
 EndFunc   ;==>_Core_ResetLayoutParams
 
@@ -1027,6 +1054,7 @@ Func _Core_ToggleSplit($hWnd)
     $aView[$LAYOUT_P_TREE] = $aTree
     _Core_StoreManualView($sMonitor, $aView)
     _LogInfo(_Core_DescribeLayoutOn($sMonitor) & ": " & _Core_DescribeParams(_Core_GetParams($sMonitor)))
+    _Core_ShowHint($hWnd, _Osd_SplitText(_Tree_SplitDirection($aTree, _Model_Key($hWnd))))
     _Core_Relayout()
 EndFunc   ;==>_Core_ToggleSplit
 

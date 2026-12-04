@@ -8,7 +8,8 @@
 ; Sections:
 ;   [General]   Layout, Gap, OuterGap, DebounceMs, DebounceMaxMs,
 ;               RestoreOnExit, NewWindowMonitor, Debug, LogFile, ActiveBorderColor,
-;               InactiveBorderColor, BorderWidth, MasterRatio, MasterCount, DropPreview
+;               InactiveBorderColor, BorderWidth, MasterRatio, MasterCount, DropPreview,
+;               ShowLayoutHint
 ;   [Hotkeys]   <Action>=<AutoIt HotKeySet string>
 ;   [Rule.<n>]  Process, Class, Action (float | tile | ignore)
 ;
@@ -38,6 +39,7 @@ Global Const $CFG_DEFAULT_BORDERWIDTH = 4, $CFG_MIN_BORDERWIDTH = 0, $CFG_MAX_BO
 Global Const $CFG_DEFAULT_MASTERRATIO = 50, $CFG_MIN_MASTERRATIO = 10, $CFG_MAX_MASTERRATIO = 90 ; percent
 Global Const $CFG_DEFAULT_MASTERCOUNT = 1, $CFG_MIN_MASTERCOUNT = 1, $CFG_MAX_MASTERCOUNT = 10
 Global Const $CFG_DEFAULT_DROPPREVIEW = 1 ; highlight the drop target while dragging (issue #10)
+Global Const $CFG_DEFAULT_SHOWLAYOUTHINT = 1 ; short on-screen hint when the layout changes (issue #15)
 
 ; --- Current values ([General]) --------------------------------------------------
 Global $g_sLayoutName = $CFG_DEFAULT_LAYOUT
@@ -58,6 +60,7 @@ Global $g_iBorderWidth = $CFG_DEFAULT_BORDERWIDTH  ; wide frame in px, 0 = thin 
 Global $g_iMasterRatioPct = $CFG_DEFAULT_MASTERRATIO ; default share of the main area (%)
 Global $g_iMasterCount = $CFG_DEFAULT_MASTERCOUNT    ; default number of windows in the main area
 Global $g_bDropPreview = ($CFG_DEFAULT_DROPPREVIEW = 1)
+Global $g_bShowLayoutHint = ($CFG_DEFAULT_SHOWLAYOUTHINT = 1)
 
 ; --- [Hotkeys] ----------------------------------------------------------------
 ; [i][0] = action name (resolved to the function _Cmd_<Action>)
@@ -145,6 +148,7 @@ Func _Config_Load()
     $g_iMasterRatioPct = _Config_ReadInt("General", "MasterRatio", $CFG_DEFAULT_MASTERRATIO, $CFG_MIN_MASTERRATIO, $CFG_MAX_MASTERRATIO)
     $g_iMasterCount = _Config_ReadInt("General", "MasterCount", $CFG_DEFAULT_MASTERCOUNT, $CFG_MIN_MASTERCOUNT, $CFG_MAX_MASTERCOUNT)
     $g_bDropPreview = _Config_ReadInt("General", "DropPreview", $CFG_DEFAULT_DROPPREVIEW, 0, 1) = 1
+    $g_bShowLayoutHint = _Config_ReadInt("General", "ShowLayoutHint", $CFG_DEFAULT_SHOWLAYOUTHINT, 0, 1) = 1
 
     _Config_MigrateHotkeys()
     For $i = 0 To UBound($g_aHotkeys) - 1
@@ -381,6 +385,9 @@ Func _Config_DefaultText()
     $s &= "; 1 = while a tiled window is dragged, highlight the tile it would swap with" & @CRLF
     $s &= "; (or the monitor it would join) if the mouse is released there." & @CRLF
     $s &= "DropPreview=" & $CFG_DEFAULT_DROPPREVIEW & @CRLF
+    $s &= "; 1 = show the layout name (or the new split) briefly in the middle of the monitor" & @CRLF
+    $s &= "; when it is changed with a hotkey or in the settings." & @CRLF
+    $s &= "ShowLayoutHint=" & $CFG_DEFAULT_SHOWLAYOUTHINT & @CRLF
     $s &= @CRLF
     $s &= "[Hotkeys]" & @CRLF
     $s &= "; AutoIt HotKeySet syntax: ^ = Ctrl, ! = Alt, + = Shift, # = Win, e.g. ^!{LEFT}" & @CRLF

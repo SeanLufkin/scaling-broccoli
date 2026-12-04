@@ -51,7 +51,7 @@ Global $g_idSetRestoreOnExit = 0, $g_idSetDebug = 0, $g_idSetLogFile = 0, $g_idS
 Global $g_idSetActiveColor = 0, $g_idSetActivePreview = 0, $g_idSetActivePick = 0
 Global $g_idSetInactiveColor = 0, $g_idSetInactivePreview = 0, $g_idSetInactivePick = 0
 Global $g_idSetBorderWidth = 0
-Global $g_idSetMasterRatio = 0, $g_idSetMasterCount = 0, $g_idSetDropPreview = 0
+Global $g_idSetMasterRatio = 0, $g_idSetMasterCount = 0, $g_idSetDropPreview = 0, $g_idSetShowLayoutHint = 0
 ; Start with Windows (issue #11): not stored in the INI; the state is the
 ; shortcut. Only a click on the checkbox makes Save change the shortcut.
 Global $g_idSetAutostart = 0, $g_idSetAutostartNote = 0, $g_bSetAutostartTouched = False
@@ -221,6 +221,11 @@ Func _Settings_CreateLayoutTab()
             $iLabelX, __Settings_Px(160), __Settings_Px(440), __Settings_Px(20))
     GUICtrlSetTip($g_idSetDropPreview, "While a tiled window is dragged, highlight the tile it would swap with, " & _
             "or the monitor it would join, if the mouse is released there.")
+    ; On-screen hint (issue #15)
+    $g_idSetShowLayoutHint = GUICtrlCreateCheckbox("Show the layout name briefly when it changes", _
+            $iLabelX, __Settings_Px(184), __Settings_Px(440), __Settings_Px(20))
+    GUICtrlSetTip($g_idSetShowLayoutHint, "Shows the new layout, main area share, number of main windows or split direction " & _
+            "for about a second in the middle of the monitor.")
 
     GUICtrlCreateLabel( _
             "Layouts: fibonacci, master-stack (main area left), wide (main area on top), centered-master " & _
@@ -230,7 +235,7 @@ Func _Settings_CreateLayoutTab()
             "(smaller / larger main area), Ctrl+Alt+Shift+, and Ctrl+Alt+Shift+. (fewer / more windows in the main " & _
             "area) and Ctrl+Alt+Backspace (reset), or by resizing a window with the mouse (fibonacci, master-stack, " & _
             "wide, centered-master, manual). The values here are the defaults used at startup and by reset.", _
-            $iLabelX, __Settings_Px(200), __Settings_Px(450), __Settings_Px(210))
+            $iLabelX, __Settings_Px(220), __Settings_Px(450), __Settings_Px(200))
 EndFunc   ;==>_Settings_CreateLayoutTab
 
 ; Label + colour input + preview + "Pick..." button (IDs returned via ByRef).
@@ -340,6 +345,7 @@ Func _Settings_LoadCurrentValues()
     GUICtrlSetData($g_idSetMasterRatio, $g_iMasterRatioPct)
     GUICtrlSetData($g_idSetMasterCount, $g_iMasterCount)
     GUICtrlSetState($g_idSetDropPreview, ($g_bDropPreview ? $GUI_CHECKED : $GUI_UNCHECKED))
+    GUICtrlSetState($g_idSetShowLayoutHint, ($g_bShowLayoutHint ? $GUI_CHECKED : $GUI_UNCHECKED))
 
     GUICtrlSetState($g_idSetNewWindowFocused, ($g_sNewWindowMonitor = $CFG_NEWWINDOW_FOCUSED ? $GUI_CHECKED : $GUI_UNCHECKED))
     _Settings_LoadAutostart()
@@ -630,6 +636,7 @@ Func _Settings_OnDefaults()
     GUICtrlSetData($g_idSetMasterRatio, $CFG_DEFAULT_MASTERRATIO)
     GUICtrlSetData($g_idSetMasterCount, $CFG_DEFAULT_MASTERCOUNT)
     GUICtrlSetState($g_idSetDropPreview, ($CFG_DEFAULT_DROPPREVIEW = 1 ? $GUI_CHECKED : $GUI_UNCHECKED))
+    GUICtrlSetState($g_idSetShowLayoutHint, ($CFG_DEFAULT_SHOWLAYOUTHINT = 1 ? $GUI_CHECKED : $GUI_UNCHECKED))
     GUICtrlSetState($g_idSetNewWindowFocused, ($CFG_DEFAULT_NEWWINDOWMONITOR = $CFG_NEWWINDOW_FOCUSED ? $GUI_CHECKED : $GUI_UNCHECKED))
     _Settings_SetGeneral($CFG_DEFAULT_GAP, $CFG_DEFAULT_OUTERGAP, $CFG_DEFAULT_DEBOUNCE, $CFG_DEFAULT_DEBOUNCEMAX, _
             $CFG_DEFAULT_RESTOREONEXIT = 1, $CFG_DEFAULT_DEBUG = 1, $CFG_DEFAULT_LOGFILE, _
@@ -740,6 +747,7 @@ Func _Settings_SaveAndApply()
     $oGeneral.Item("MasterRatio") = Int(GUICtrlRead($g_idSetMasterRatio))
     $oGeneral.Item("MasterCount") = Int(GUICtrlRead($g_idSetMasterCount))
     $oGeneral.Item("DropPreview") = (BitAND(GUICtrlRead($g_idSetDropPreview), $GUI_CHECKED) ? 1 : 0)
+    $oGeneral.Item("ShowLayoutHint") = (BitAND(GUICtrlRead($g_idSetShowLayoutHint), $GUI_CHECKED) ? 1 : 0)
 
     If Not _Config_Save($oGeneral, $aHotkeys, $g_aSetRules, $g_iSetRuleCount) Then
         _Settings_SetStatus("Could not write " & $g_sConfigFile & " (file read-only?).", $SET_ERROR_COLOR)

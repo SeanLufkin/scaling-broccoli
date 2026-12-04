@@ -134,6 +134,14 @@ is chosen in the settings window (*Layout* tab).
   runs; the hotkeys change the split on the monitor of the active window.
   After a restart the defaults (`MasterRatio`, `MasterCount`) apply.
 
+**On-screen hint:** after a layout change (hotkey or settings window) the
+name of the new layout is shown for about a second in the middle of the
+monitor of the active window, then it fades out. The split hotkeys show the
+new value the same way ("Main area 55 %", "Main area: 2 windows",
+"Split reset"; in the manual layout "Window 60 %" and the new split
+direction). The hint never takes the focus and cannot be clicked. Switch it
+off in the settings window (*Layout* tab) or with `ShowLayoutHint=0`.
+
 ### Manual layout
 
 In the `manual` layout (modelled on bspwm) every new window **splits an
@@ -375,6 +383,7 @@ BorderWidth=4         ; frame around the active window in px; 0 = thin border on
 MasterRatio=50        ; default main area share in % (adjustable layouts)
 MasterCount=1         ; default number of windows in the main area
 DropPreview=1         ; 1 = highlight the drop target while dragging a window
+ShowLayoutHint=1      ; 1 = show the new layout / split briefly on screen
 ```
 
 (Inline comments are shown here for documentation only. In the real INI file,
@@ -459,6 +468,7 @@ lib/
   Apply.au3           moving windows, Windows 11 frame correction (apply)
   Border.au3          frame around the active window, overlays       (apply)
   Drop.au3            drag & drop decision and preview area (pure)
+  Osd.au3             short on-screen hint (layout name, split)      (apply)
   Core.au3            glue: events -> model -> layout -> apply, drag & drop
   Commands.au3        hotkeys and _Cmd_* command functions
   SettingsGui.au3     settings window (writes the INI, then ReloadConfig)

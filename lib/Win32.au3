@@ -340,6 +340,24 @@ Func _W32_MonitorFromWindow($hWnd)
     Return $aRet[0]
 EndFunc   ;==>_W32_MonitorFromWindow
 
+; -----------------------------------------------------------------------------
+; DPI of the monitor that contains most of $aRect [x, y, w, h] (physical
+; pixels), e.g. 144 at 150 % scaling. 96 if it cannot be determined.
+; -----------------------------------------------------------------------------
+Func _W32_GetDpiForRect($aRect)
+    Local $tRect = DllStructCreate("long left;long top;long right;long bottom")
+    DllStructSetData($tRect, "left", $aRect[0])
+    DllStructSetData($tRect, "top", $aRect[1])
+    DllStructSetData($tRect, "right", $aRect[0] + $aRect[2])
+    DllStructSetData($tRect, "bottom", $aRect[1] + $aRect[3])
+    Local $aMonitor = DllCall("user32.dll", "handle", "MonitorFromRect", "struct*", $tRect, "dword", $W32_MONITOR_DEFAULTTONEAREST)
+    If @error Or $aMonitor[0] = 0 Then Return 96
+    ; GetDpiForMonitor(MDT_EFFECTIVE_DPI = 0), Windows 8.1 and later.
+    Local $aDpi = DllCall("shcore.dll", "long", "GetDpiForMonitor", "handle", $aMonitor[0], "int", 0, "uint*", 0, "uint*", 0)
+    If @error Or $aDpi[0] <> 0 Or $aDpi[3] <= 0 Then Return 96
+    Return $aDpi[3]
+EndFunc   ;==>_W32_GetDpiForRect
+
 ; =============================================================================
 ; Input / focus / process
 ; =============================================================================

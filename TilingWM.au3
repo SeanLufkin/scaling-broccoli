@@ -23,7 +23,7 @@ Opt("GUIOnEventMode", 1)   ; settings window runs in event mode (non-modal)
 
 ; Declared before the includes, as the settings window shows the version.
 Global Const $APP_NAME = "TilingWM"
-Global Const $APP_VERSION = "0.16.0"
+Global Const $APP_VERSION = "0.17.0"
 
 #include <Misc.au3>
 #include "lib\Log.au3"
@@ -38,6 +38,7 @@ Global Const $APP_VERSION = "0.16.0"
 #include "lib\WorkArea.au3"
 #include "lib\Apply.au3"
 #include "lib\Border.au3"
+#include "lib\Osd.au3"
 #include "lib\Drop.au3"
 #include "lib\Core.au3"
 #include "lib\Commands.au3"
@@ -73,6 +74,7 @@ Func _Main()
     _Layout_RegisterBuiltins()
     _Core_InitLayoutParams(True)
     _Core_InitBorders()
+    _Osd_Init() ; on-screen hint; like the border windows before the settings window can exist
     _Core_SelectLayout($g_sLayoutName)
 
     If Not _Hooks_Init() Then _Main_Fatal("Could not install the window hooks. See the log for details.")
@@ -97,6 +99,7 @@ Func _Main()
         _Core_ProcessEvents()
         If _Core_IsLayoutDue() Then _Core_Relayout()
         _Core_UpdateDropPreview() ; follows the mouse while a tiled window is dragged
+        _Osd_Tick() ; fades out and hides the on-screen hint
         _Settings_Tick() ; finishes recording a hotkey in the settings window
         Sleep(10) ; idle; also pumps the messages that deliver hook events
     WEnd
@@ -110,6 +113,7 @@ Func _Main_Shutdown()
     _Commands_UnregisterHotkeys()
     _Hooks_Shutdown()
     If IsObj($g_oWindows) Then _Core_ResetAllBorders() ; give windows their normal border back
+    _Osd_Shutdown()
     If $g_bRestoreOnExit And IsObj($g_oWindows) Then
         _LogInfo("Restoring original window positions.")
         _Core_RestoreAllWindows()
