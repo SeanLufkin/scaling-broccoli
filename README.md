@@ -60,7 +60,8 @@ you want to tile those windows too.
 | `Ctrl+Alt+Esc`       | `CancelPreselect`| `manual` layout: cancel the preselection                       |
 | `Ctrl+Alt+P`         | `MoveToPreselection` | `manual` layout: move the active window into the preselected area |
 | `Ctrl+Alt+T`         | `ToggleSplit` | `manual` layout: turn the split next to the active window (side by side / on top of each other) |
-| `Ctrl+Alt+R`         | `Retile`      | Rescan all windows, retry unmovable ones, re-apply the layout   |
+| `Ctrl+Alt+R`         | `Retile`      | Rescan all windows, retry unmovable ones, re-apply the layout (also resumes a paused tiling) |
+| `Ctrl+Alt+Shift+P`   | `TogglePause` | Pause / resume tiling (see [Pausing](#pausing))                 |
 | `Ctrl+Alt+D`         | `DumpState`   | Write the internal state to the log (debugging)                 |
 | `Ctrl+Alt+Shift+Q`   | `Quit`        | Exit TilingWM (all hooks are removed cleanly)                   |
 
@@ -337,8 +338,36 @@ The tray menu (right click) offers:
 |-------------------|---------------------------------------------------------------|
 | *Settings...*     | Open the settings window (same as a double click)             |
 | *Reload settings* | Re-read `TilingWM.ini` after editing it in a text editor      |
-| *Retile*          | Rescan all windows and re-apply the layout                    |
+| *Retile*          | Rescan all windows and re-apply the layout (also resumes)     |
+| *Pause tiling*    | Pause / resume tiling; checked while paused (see [Pausing](#pausing)) |
 | *Exit*            | Quit TilingWM                                                 |
+
+## Pausing
+
+Sometimes TilingWM should leave all windows alone for a while (a
+presentation, a game, arranging windows by hand) without quitting, which
+would lose the order, the floating states and the layout adjustments.
+`Ctrl+Alt+Shift+P` or *Pause tiling* in the tray menu pauses the tiling;
+the same hotkey or menu item resumes it.
+
+While paused:
+
+- No window is moved or resized: no layout passes, dragging a window does
+  nothing special, a maximized window that is opened stays maximized.
+- The wide frame, the preselection and the drop preview are hidden, and the
+  thin border colours are reset to the system default. A preselection is
+  cancelled.
+- The hotkeys that move or focus windows or change the layout do nothing.
+  *Retile*, *Pause / resume*, *DumpState*, *Quit* and the settings window keep
+  working.
+- TilingWM still keeps track of the windows, so new windows are tiled and
+  closed ones are gone once the tiling is resumed. A window you moved to
+  another monitor by hand is tiled on that monitor.
+- The tray icon shows a warning sign and its tooltip says
+  "TilingWM - paused".
+
+Resuming (also with *Retile*) rescans all windows and tiles them again. The
+pause is not saved: TilingWM always starts unpaused.
 
 ## Start with Windows
 

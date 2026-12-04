@@ -101,10 +101,10 @@ Func _Settings_Open()
     EndIf
 
     Local $hDpiPrev = __Settings_BeginDpiUnaware()
-    $g_hSettingsGui = GUICreate("TilingWM Settings", __Settings_Px(500), __Settings_Px(686))
+    $g_hSettingsGui = GUICreate("TilingWM Settings", __Settings_Px(500), __Settings_Px(708))
     GUISetOnEvent($GUI_EVENT_CLOSE, "_Settings_OnCancel", $g_hSettingsGui)
 
-    $g_idSetTab = GUICtrlCreateTab(__Settings_Px(8), __Settings_Px(8), __Settings_Px(484), __Settings_Px(608))
+    $g_idSetTab = GUICtrlCreateTab(__Settings_Px(8), __Settings_Px(8), __Settings_Px(484), __Settings_Px(630))
     GUICtrlSetOnEvent($g_idSetTab, "_Settings_OnTabChange")
     _Settings_CreateGeneralTab()
     _Settings_CreateLayoutTab()
@@ -112,27 +112,27 @@ Func _Settings_Open()
     _Settings_CreateRulesTab()
     GUICtrlCreateTabItem("") ; end of tab definitions
 
-    $g_idSetStatus = GUICtrlCreateLabel("", __Settings_Px(8), __Settings_Px(618), __Settings_Px(484), __Settings_Px(28)) ; two lines
+    $g_idSetStatus = GUICtrlCreateLabel("", __Settings_Px(8), __Settings_Px(640), __Settings_Px(484), __Settings_Px(28)) ; two lines
 
-    Local $idOpenIni = GUICtrlCreateButton("Open INI file", __Settings_Px(8), __Settings_Px(648), __Settings_Px(100), __Settings_Px(28))
+    Local $idOpenIni = GUICtrlCreateButton("Open INI file", __Settings_Px(8), __Settings_Px(670), __Settings_Px(100), __Settings_Px(28))
     GUICtrlSetOnEvent($idOpenIni, "_Settings_OnOpenIni")
     GUICtrlSetTip($idOpenIni, "Open TilingWM.ini in the default text editor")
-    Local $idDefaults = GUICtrlCreateButton("Defaults", __Settings_Px(116), __Settings_Px(648), __Settings_Px(80), __Settings_Px(28))
+    Local $idDefaults = GUICtrlCreateButton("Defaults", __Settings_Px(116), __Settings_Px(670), __Settings_Px(80), __Settings_Px(28))
     GUICtrlSetOnEvent($idDefaults, "_Settings_OnDefaults")
     GUICtrlSetTip($idDefaults, "Reset General, Layout and Hotkeys to their default values (rules and autostart stay unchanged)")
     ; Version, small and grey between the buttons ($APP_VERSION: TilingWM.au3)
-    Local $idVersion = GUICtrlCreateLabel("v" & $APP_VERSION, __Settings_Px(198), __Settings_Px(655), __Settings_Px(46), __Settings_Px(16), $SS_CENTER)
+    Local $idVersion = GUICtrlCreateLabel("v" & $APP_VERSION, __Settings_Px(198), __Settings_Px(677), __Settings_Px(46), __Settings_Px(16), $SS_CENTER)
     GUICtrlSetFont($idVersion, 7.5)
     GUICtrlSetColor($idVersion, 0x808080)
     GUICtrlSetTip($idVersion, $APP_NAME & " " & $APP_VERSION)
-    Local $idSave = GUICtrlCreateButton("Save", __Settings_Px(246), __Settings_Px(648), __Settings_Px(78), __Settings_Px(28))
+    Local $idSave = GUICtrlCreateButton("Save", __Settings_Px(246), __Settings_Px(670), __Settings_Px(78), __Settings_Px(28))
     GUICtrlSetOnEvent($idSave, "_Settings_OnSave")
     GUICtrlSetTip($idSave, "Save and apply the settings, then close the window")
-    Local $idApply = GUICtrlCreateButton("Apply", __Settings_Px(330), __Settings_Px(648), __Settings_Px(78), __Settings_Px(28))
+    Local $idApply = GUICtrlCreateButton("Apply", __Settings_Px(330), __Settings_Px(670), __Settings_Px(78), __Settings_Px(28))
     GUICtrlSetOnEvent($idApply, "_Settings_OnApply")
     GUICtrlSetTip($idApply, "Save and apply the settings, keep the window open")
     GUICtrlSetState($idSave, $GUI_DEFBUTTON)
-    Local $idCancel = GUICtrlCreateButton("Cancel", __Settings_Px(414), __Settings_Px(648), __Settings_Px(78), __Settings_Px(28))
+    Local $idCancel = GUICtrlCreateButton("Cancel", __Settings_Px(414), __Settings_Px(670), __Settings_Px(78), __Settings_Px(28))
     GUICtrlSetOnEvent($idCancel, "_Settings_OnCancel")
 
     _W32_RestoreThreadDpiAwareness($hDpiPrev) ; all windows and controls exist now
