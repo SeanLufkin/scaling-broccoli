@@ -26,7 +26,11 @@
 Global Const $OSD_WS_POPUP = 0x80000000
 Global Const $OSD_WS_EX_STYLE = BitOR(0x00000080, 0x08000000, 0x00080000, 0x00000020, 0x00000008) ; TOOLWINDOW | NOACTIVATE | LAYERED | TRANSPARENT | TOPMOST
 Global Const $OSD_SS_STYLE = BitOR(0x0001, 0x0200, 0x0080) ; SS_CENTER | SS_CENTERIMAGE | SS_NOPREFIX
-Global Const $OSD_SWP_FLAGS = BitOR(0x0010, 0x0040, 0x0200) ; NOACTIVATE | SHOWWINDOW | NOOWNERZORDER
+; Resize without showing; NOCOPYBITS: do not copy the old content (the old
+; text at its old position) into the resized window.
+Global Const $OSD_SWP_RESIZE = BitOR(0x0010, 0x0100, 0x0200) ; NOACTIVATE | NOCOPYBITS | NOOWNERZORDER
+Global Const $OSD_SWP_SHOW = BitOR(0x0001, 0x0002, 0x0010, 0x0040, 0x0200) ; NOSIZE | NOMOVE | NOACTIVATE | SHOWWINDOW | NOOWNERZORDER
+Global Const $OSD_RDW_FLAGS = BitOR(0x0001, 0x0004, 0x0080, 0x0100) ; INVALIDATE | ERASE | ALLCHILDREN | UPDATENOW
 Global Const $OSD_HWND_TOPMOST = -1
 Global Const $OSD_WM_SETFONT = 0x0030
 
@@ -137,8 +141,17 @@ Func _Osd_Show($sText, $aArea)
     If Not IsArray($aText) Then Return False
     Local $aRect = _Osd_CalcRect($aArea, $aText[0], $aText[1], $iDpi)
 
-    GUICtrlSetData($g_idOsdLabel, $sText)
+    ; First size the window and the label (still with the old content hidden
+    ; or unchanged on screen), then show it and repaint window and label
+    ; completely, so no part of the previous text can stay behind.
+    DllCall("user32.dll", "bool", "SetWindowPos", "hwnd", $g_hOsdWin, "hwnd", $OSD_HWND_TOPMOST, _
+            "int", $aRect[0], "int", $aRect[1], "int", $aRect[2], "int", $aRect[3], "uint", $OSD_SWP_RESIZE)
     GUICtrlSetPos($g_idOsdLabel, 0, 0, $aRect[2], $aRect[3])
+    GUICtrlSetData($g_idOsdLabel, $sText)
+    ; Set the font again each time, so the label surely draws with the font
+    ; the text was measured with (else the text does not fit the box).
+    DllCall("user32.dll", "lresult", "SendMessageW", "hwnd", GUICtrlGetHandle($g_idOsdLabel), "uint", $OSD_WM_SETFONT, _
+            "wparam", $g_hOsdFont, "lparam", 0)
     Local $sShape = $aRect[2] & "|" & $aRect[3] & "|" & $aRect[4]
     If $sShape <> $g_sOsdShape Then
         If __Osd_SetRoundRegion($aRect[2], $aRect[3], $aRect[4]) Then $g_sOsdShape = $sShape
@@ -148,7 +161,8 @@ Func _Osd_Show($sText, $aArea)
         $g_iOsdAlpha = $OSD_ALPHA
     EndIf
     DllCall("user32.dll", "bool", "SetWindowPos", "hwnd", $g_hOsdWin, "hwnd", $OSD_HWND_TOPMOST, _
-            "int", $aRect[0], "int", $aRect[1], "int", $aRect[2], "int", $aRect[3], "uint", $OSD_SWP_FLAGS)
+            "int", 0, "int", 0, "int", 0, "int", 0, "uint", $OSD_SWP_SHOW)
+    DllCall("user32.dll", "bool", "RedrawWindow", "hwnd", $g_hOsdWin, "ptr", 0, "handle", 0, "uint", $OSD_RDW_FLAGS)
     $g_hOsdTimer = TimerInit()
     $g_bOsdVisible = True
     Return True
