@@ -13,6 +13,10 @@
 
 Global $g_bRunning = True        ; main loop runs while True
 Global $g_iLayoutIndex = 0       ; index into the layout registry
+; Paused tiling (issue #13): events still keep the model up to date, but no
+; window is moved and no frame or border colour is shown. Changed only by
+; _Core_SetPaused(); not saved, TilingWM always starts unpaused.
+Global $g_bPaused = False
 
 ; Layout parameters (master ratio, master count, Fibonacci splits; see
 ; Layouts.au3), one set per monitor and layout, so every monitor and every
@@ -254,9 +258,60 @@ EndFunc   ;==>_Core_IsNullHandle
 Func _Core_SetLayoutIndex($iIndex)
     $g_iLayoutIndex = $iIndex
     If Not _Core_IsManual() Then _Core_ClearPreselect()
-    TraySetToolTip("TilingWM - " & _Layout_GetName($g_iLayoutIndex))
+    _Core_UpdateTrayToolTip()
     _LogInfo("Active layout: " & _Layout_GetName($g_iLayoutIndex))
 EndFunc   ;==>_Core_SetLayoutIndex
+
+Func _Core_UpdateTrayToolTip()
+    TraySetToolTip("TilingWM - " & ($g_bPaused ? "paused" : _Layout_GetName($g_iLayoutIndex)))
+EndFunc   ;==>_Core_UpdateTrayToolTip
+
+; =============================================================================
+; Pause (issue #13)
+; =============================================================================
+
+; -----------------------------------------------------------------------------
+; Single place that pauses or resumes the tiling. While paused, TilingWM
+; leaves all windows alone: no layout passes, no drag & drop handling, no
+; frame, marker or border colours (the guards are in _Core_Relayout,
+; _Core_OnDragStart/End, _Core_ApplyBorder, _Core_UpdateFocusBorder,
+; _Core_UpdateBorderOverlay and, for the hotkeys, _Commands_Execute). Events
+; are still processed, so the model stays up to date; resuming rescans and
+; re-tiles everything.
+; -----------------------------------------------------------------------------
+Func _Core_SetPaused($bPaused)
+    If $bPaused = $g_bPaused Then Return
+    If $bPaused Then
+        ; The preselection would apply to a window opened during the pause.
+        If $g_sPreselKey <> "" Then
+            _Core_ClearPreselect()
+            _LogInfo("Preselection cancelled (tiling paused).")
+        EndIf
+        _Core_CancelDrag()
+        $g_bPaused = True
+        $g_bLayoutPending = False
+        $g_bRecheckPending = False
+        ; Native border colours back to the system default, frame and marker off.
+        If $g_bBordersTouched Then
+            Local $aKeys = _Model_Keys(), $hWnd
+            For $sKey In $aKeys
+                $hWnd = _Model_KeyToHwnd($sKey)
+                If _W32_IsWindow($hWnd) Then _Apply_SetBorderColor($hWnd, -1)
+            Next
+        EndIf
+        $g_hBorderWnd = 0
+        _Core_UpdateBorderOverlay()
+        _LogInfo("Tiling paused: windows are left alone until it is resumed.")
+    Else
+        $g_bPaused = False
+        _LogInfo("Tiling resumed.")
+        _Core_FullRescan()
+        _Core_Relayout()
+        _Core_RefreshAllBorders()
+    EndIf
+    _Core_UpdateTrayToolTip()
+    _Tray_ShowPaused($g_bPaused)
+EndFunc   ;==>_Core_SetPaused
 
 ; =============================================================================
 ; Debounce
@@ -437,7 +492,8 @@ Func _Core_TryManage($hWnd, $bNewWindow = False)
     _LogInfo("Managing " & _Core_Describe($hWnd) & " as " & _Model_Get($hWnd, "State"))
     If _Model_IsTiled($hWnd) Then
         _Core_PrepareForTiling($hWnd)
-        If $bNewWindow Then _Core_FollowFocusMonitor($hWnd)
+        ; While paused, a new window stays on the monitor it was opened on.
+        If $bNewWindow And Not $g_bPaused Then _Core_FollowFocusMonitor($hWnd)
         _Core_FollowPreselection($hWnd) ; a preselection wins
     EndIf
     _Core_InitWindowBorder($hWnd)
@@ -459,7 +515,9 @@ Func _Core_PrepareForTiling($hWnd)
     ; A fullscreen window is left alone (it gets no tile until it leaves
     ; fullscreen); the flag starts as the current state.
     _Model_Set($hWnd, "Fullscreen", _WorkArea_IsFullscreenWindow($hWnd))
-    If $bZoomed And Not _Apply_IsProtected($hWnd) Then
+    ; While paused, a maximized window stays maximized (and is treated like a
+    ; window the user maximized once the tiling is resumed).
+    If $bZoomed And Not $g_bPaused And Not _Apply_IsProtected($hWnd) Then
         _LogDebug("Restoring maximized window before tiling: " & _Core_Describe($hWnd))
         _Apply_Unmaximize($hWnd)
     EndIf
@@ -611,6 +669,7 @@ Func _Core_Relayout()
     If $iPruned > 0 Then _LogDebug("Relayout: removed " & $iPruned & " closed window(s) from the model.")
     If IsHWnd($g_hDragWnd) And Not _W32_IsWindow($g_hDragWnd) Then $g_hDragWnd = 0
     _Core_AssignMissingMonitors()
+    If $g_bPaused Then Return ; nothing is moved; resuming re-tiles
 
     Local $iOrderCount = _Order_Count()
     ReDim $g_aLastTiles[_Layout_Max(1, $iOrderCount)][6]
@@ -1165,7 +1224,7 @@ Func _Core_ResetStaleDrag()
 EndFunc   ;==>_Core_ResetStaleDrag
 
 Func _Core_OnDragStart($hWnd)
-    If Not _Model_IsTiled($hWnd) Then Return
+    If $g_bPaused Or Not _Model_IsTiled($hWnd) Then Return
     ; Only one drag can be in progress; a leftover one is stale.
     If IsHWnd($g_hDragWnd) And Not _Core_IsDragWindow($hWnd) Then _Core_CancelDrag()
     Local $aRect = _W32_GetWindowRect($hWnd)
@@ -1224,6 +1283,7 @@ Func _Core_OnDragEnd($hWnd)
     If Not _Model_IsTiled($hWnd) Then Return
     Local $bWasDragging = _Model_Get($hWnd, "Dragging", False)
     _Model_Set($hWnd, "Dragging", False)
+    If $g_bPaused Then Return ; the window stays where the user put it
 
     If $bWasDragging Then
         Local $iTile, $hTarget, $iDropMonitor
@@ -1538,7 +1598,7 @@ Func _Core_ReapplyRules()
         ElseIf $sAction = $RULE_ACTION_FLOAT Then
             If _Model_IsTiled($hWnd) Then
                 _Model_SetState($hWnd, $STATE_FLOATING, $SOURCE_RULE)
-                _Apply_RestoreGeometry($hWnd, _Model_Get($hWnd, "OrigX"), _Model_Get($hWnd, "OrigY"), _
+                If Not $g_bPaused Then _Apply_RestoreGeometry($hWnd, _Model_Get($hWnd, "OrigX"), _Model_Get($hWnd, "OrigY"), _
                         _Model_Get($hWnd, "OrigW"), _Model_Get($hWnd, "OrigH"), _Model_Get($hWnd, "WasMaximized", False))
                 _LogInfo("Rule change: floating " & _Core_Describe($hWnd))
             EndIf
@@ -1582,7 +1642,7 @@ EndFunc   ;==>_Core_BordersEnabled
 
 ; Sets the active or inactive colour (-1 = system default) on one window.
 Func _Core_ApplyBorder($hWnd, $bActive)
-    If Not $g_bBorderSupported Then Return
+    If Not $g_bBorderSupported Or $g_bPaused Then Return
     Local $iRgb = ($bActive ? $g_iActiveBorderRgb : $g_iInactiveBorderRgb)
     If $g_sPreselKey <> "" And _Model_Key($hWnd) = $g_sPreselKey Then $iRgb = $CORE_PRESEL_RGB
     $g_bBordersTouched = True
@@ -1603,7 +1663,7 @@ EndFunc   ;==>_Core_InitWindowBorder
 ; and gives the previously active window the inactive colour back.
 ; -----------------------------------------------------------------------------
 Func _Core_UpdateFocusBorder()
-    If Not _Core_BordersEnabled() Or $g_iActiveBorderRgb < 0 Then Return
+    If $g_bPaused Or Not _Core_BordersEnabled() Or $g_iActiveBorderRgb < 0 Then Return
     Local $hForeground = _W32_GetForegroundWindow()
     If _Model_Key($hForeground) = _Model_Key($g_hBorderWnd) Then Return
 
@@ -1626,7 +1686,7 @@ EndFunc   ;==>_Core_UpdateFocusBorder
 Func _Core_UpdateBorderOverlay()
     $g_bBorderOverlayDirty = False
     _Core_UpdatePreselMarker()
-    If $g_iBorderWidth <= 0 Or $g_iActiveBorderRgb < 0 Or _Core_IsNullHandle($g_hBorderWnd) _
+    If $g_bPaused Or $g_iBorderWidth <= 0 Or $g_iActiveBorderRgb < 0 Or _Core_IsNullHandle($g_hBorderWnd) _
             Or Not _Model_Has($g_hBorderWnd) Or Not _Filter_IsPresent($g_hBorderWnd) Or _Core_IsMaximizedOrFullscreen($g_hBorderWnd) Then
         _Border_Hide()
         Return
@@ -1720,6 +1780,7 @@ Func _Core_DumpState()
     For $i = 0 To _WorkArea_Count() - 1
         _LogInfo("  monitor[" & $i & "] " & _WorkArea_Describe($i) & ", " & _Core_DescribeParams(_Core_GetParams(_WorkArea_GetId($i))))
     Next
+    If $g_bPaused Then _LogInfo("  tiling is paused")
     If $g_sPreselKey <> "" Then _LogInfo("  preselection: " & $g_sPreselSide & " of " & $g_sPreselKey)
     Local $hWnd
     For $i = 0 To _Order_Count() - 1

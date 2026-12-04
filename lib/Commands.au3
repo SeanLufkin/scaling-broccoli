@@ -12,6 +12,10 @@
 
 Global $g_oHotkeyMap = 0   ; key string -> action name
 
+; Commands that still run while the tiling is paused (issue #13); all others
+; (moving, focusing, layout changes) are ignored then. Retile also resumes.
+Global Const $CMD_ALLOWED_WHILE_PAUSED = "|TogglePause|Retile|DumpState|Quit|OpenSettings|ReloadConfig|EnableAutostart|DisableAutostart|"
+
 ; -----------------------------------------------------------------------------
 ; Registers all configured hotkeys.
 ; -----------------------------------------------------------------------------
@@ -71,6 +75,10 @@ EndFunc   ;==>_Commands_OnHotkey
 
 ; Executes a command by name (called from the main loop).
 Func _Commands_Execute($sAction, $hWnd)
+    If $g_bPaused And Not StringInStr($CMD_ALLOWED_WHILE_PAUSED, "|" & $sAction & "|") Then
+        _LogDebug("Command " & $sAction & " ignored: tiling is paused.")
+        Return
+    EndIf
     Call("_Cmd_" & $sAction, $hWnd)
     If @error = 0xDEAD And @extended = 0xBEEF Then _LogError("Unknown command: " & $sAction)
 EndFunc   ;==>_Commands_Execute
@@ -175,10 +183,17 @@ EndFunc   ;==>_Cmd_ToggleSplit
 Func _Cmd_Retile($hWnd)
     #forceref $hWnd
     _LogInfo("Manual retile requested.")
+    _Core_SetPaused(False) ; Retile also resumes a paused tiling
     _Core_RetryUnmovable()
     _Core_FullRescan()
     _Core_Relayout()
 EndFunc   ;==>_Cmd_Retile
+
+; Pauses or resumes the tiling (hotkey and tray menu, issue #13).
+Func _Cmd_TogglePause($hWnd)
+    #forceref $hWnd
+    _Core_SetPaused(Not $g_bPaused)
+EndFunc   ;==>_Cmd_TogglePause
 
 Func _Cmd_DumpState($hWnd)
     #forceref $hWnd

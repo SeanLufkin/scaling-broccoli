@@ -746,6 +746,15 @@ Func _Test_HotkeyText()
         $sText = _Hotkey_ToText($CFG_HOTKEY_DEFAULTS[$i][1])
         _Assert(StringLeft($sText, 4) = "Ctrl", "default hotkey " & $CFG_HOTKEY_DEFAULTS[$i][0] & " readable (got " & $sText & ")")
     Next
+    ; No two actions share a default hotkey (e.g. TogglePause Ctrl+Alt+Shift+P
+    ; and MoveToPreselection Ctrl+Alt+P).
+    For $i = 0 To UBound($CFG_HOTKEY_DEFAULTS) - 1
+        For $j = $i + 1 To UBound($CFG_HOTKEY_DEFAULTS) - 1
+            _Assert($CFG_HOTKEY_DEFAULTS[$i][1] <> $CFG_HOTKEY_DEFAULTS[$j][1], "default hotkeys differ: " & _
+                    $CFG_HOTKEY_DEFAULTS[$i][0] & " / " & $CFG_HOTKEY_DEFAULTS[$j][0] & " (both " & $CFG_HOTKEY_DEFAULTS[$i][1] & ")")
+        Next
+    Next
+    _Assert(_Hotkey_ToText("^!+p") = "Ctrl+Alt+Shift+P", "TogglePause default readable (got " & _Hotkey_ToText("^!+p") & ")")
 EndFunc   ;==>_Test_HotkeyText
 
 Func _Test_Autostart()

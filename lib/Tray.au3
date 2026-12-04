@@ -4,7 +4,8 @@
 ; Tray icon and menu.
 ;
 ;   Double click on the icon -> settings window
-;   Right click             -> menu: Settings..., Reload settings, Retile, Exit
+;   Right click             -> menu: Settings..., Reload settings, Retile,
+;                              Pause tiling, Exit
 ;
 ; Like hotkeys, the tray handlers only push a command into the command queue;
 ; the main loop executes it (see Commands.au3).
@@ -12,6 +13,8 @@
 ; =============================================================================
 
 #include <TrayConstants.au3>
+
+Global $g_idTrayPause = 0 ; "Pause tiling" (checked while paused, issue #13)
 
 Func _Tray_Init()
     TraySetClick(8) ; menu on right click only, so a left double click is free
@@ -21,6 +24,10 @@ Func _Tray_Init()
     TrayItemSetState($idSettings, $TRAY_DEFAULT) ; bold: the double click action
     TrayItemSetOnEvent(TrayCreateItem("Reload settings"), "_Tray_OnReload")
     TrayItemSetOnEvent(TrayCreateItem("Retile"), "_Tray_OnRetile")
+    ; TrayMenuMode 2 (main script): the check mark is set by _Tray_ShowPaused
+    ; only, so it always shows the real state.
+    $g_idTrayPause = TrayCreateItem("Pause tiling")
+    TrayItemSetOnEvent($g_idTrayPause, "_Tray_OnPause")
     TrayCreateItem("")
     TrayItemSetOnEvent(TrayCreateItem("Exit"), "_Tray_OnExit")
 
@@ -38,6 +45,21 @@ EndFunc   ;==>_Tray_OnReload
 Func _Tray_OnRetile()
     _Queue_PushCommand(0, "Retile")
 EndFunc   ;==>_Tray_OnRetile
+
+Func _Tray_OnPause()
+    _Queue_PushCommand(0, "TogglePause")
+EndFunc   ;==>_Tray_OnPause
+
+; Shows the pause state: check mark in the menu and another tray icon
+; (the stock warning icon) while paused. Called by _Core_SetPaused.
+Func _Tray_ShowPaused($bPaused)
+    If $g_idTrayPause Then TrayItemSetState($g_idTrayPause, ($bPaused ? $TRAY_CHECKED : $TRAY_UNCHECKED))
+    If $bPaused Then
+        TraySetIcon("warning")
+    Else
+        TraySetIcon() ; default icon
+    EndIf
+EndFunc   ;==>_Tray_ShowPaused
 
 Func _Tray_OnExit()
     _Queue_PushCommand(0, "Quit")
