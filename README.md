@@ -298,7 +298,8 @@ auto-hide re-tiles all windows to the new work area automatically.
 ## Settings window
 
 Double click the TilingWM tray icon (or right click → *Settings...*) to open
-the settings window. It has four tabs:
+the settings window. The TilingWM version is shown small between the buttons
+at the bottom. It has four tabs:
 
 - **General** – gaps, re-layout delays, restore on exit, debug logging,
   log file, border colours, the monitor of new windows and *Start TilingWM

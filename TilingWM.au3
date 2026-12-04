@@ -21,6 +21,10 @@ Opt("TrayMenuMode", 3)     ; own tray menu only (no default Pause/Exit items)
 Opt("TrayOnEventMode", 1)  ; tray handlers are called as events
 Opt("GUIOnEventMode", 1)   ; settings window runs in event mode (non-modal)
 
+; Declared before the includes, as the settings window shows the version.
+Global Const $APP_NAME = "TilingWM"
+Global Const $APP_VERSION = "0.16.0"
+
 #include <Misc.au3>
 #include "lib\Log.au3"
 #include "lib\Win32.au3"
@@ -41,9 +45,6 @@ Opt("GUIOnEventMode", 1)   ; settings window runs in event mode (non-modal)
 #include "lib\Autostart.au3"
 #include "lib\SettingsGui.au3"
 #include "lib\Tray.au3"
-
-Global Const $APP_NAME = "TilingWM"
-Global Const $APP_VERSION = "0.15.4"
 
 _Main()
 

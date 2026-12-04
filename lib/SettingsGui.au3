@@ -21,6 +21,7 @@
 ; =============================================================================
 
 #include <GUIConstantsEx.au3>
+#include <StaticConstants.au3>
 #include <Misc.au3> ; _ChooseColor
 
 ; --- Win32 / control constants (literal values to avoid extra includes) -------------
@@ -119,6 +120,11 @@ Func _Settings_Open()
     Local $idDefaults = GUICtrlCreateButton("Defaults", __Settings_Px(116), __Settings_Px(648), __Settings_Px(80), __Settings_Px(28))
     GUICtrlSetOnEvent($idDefaults, "_Settings_OnDefaults")
     GUICtrlSetTip($idDefaults, "Reset General, Layout and Hotkeys to their default values (rules and autostart stay unchanged)")
+    ; Version, small and grey between the buttons ($APP_VERSION: TilingWM.au3)
+    Local $idVersion = GUICtrlCreateLabel("v" & $APP_VERSION, __Settings_Px(198), __Settings_Px(655), __Settings_Px(46), __Settings_Px(16), $SS_CENTER)
+    GUICtrlSetFont($idVersion, 7.5)
+    GUICtrlSetColor($idVersion, 0x808080)
+    GUICtrlSetTip($idVersion, $APP_NAME & " " & $APP_VERSION)
     Local $idSave = GUICtrlCreateButton("Save", __Settings_Px(246), __Settings_Px(648), __Settings_Px(78), __Settings_Px(28))
     GUICtrlSetOnEvent($idSave, "_Settings_OnSave")
     GUICtrlSetTip($idSave, "Save and apply the settings, then close the window")
