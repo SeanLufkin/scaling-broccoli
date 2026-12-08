@@ -1295,13 +1295,17 @@ Func _Core_GetDropAction($hWnd, $aCursor, ByRef $iTile, ByRef $hTarget, ByRef $i
         Local $aRect = _W32_GetWindowRect($hWnd)
         $bResized = IsArray($aRect) And _Drop_IsResized($aRect, _Model_Get($hWnd, "DragStartW", 0), _Model_Get($hWnd, "DragStartH", 0))
     EndIf
-    Return _Drop_Decide($bOtherMonitor, Not _Core_IsNullHandle($hTarget), _Core_IsPreselected($hTarget), $bResized)
+    ; Add modifier (issue #20): read when the decision is made, like the mouse
+    ; position, so the preview follows pressing and releasing the key.
+    Local $bAddModifier = $bOtherMonitor And _W32_IsKeyDown(_Drop_ModifierVk($g_sDropAddModifier))
+    Return _Drop_Decide($bOtherMonitor, Not _Core_IsNullHandle($hTarget), _Core_IsPreselected($hTarget), $bResized, $bAddModifier)
 EndFunc   ;==>_Core_GetDropAction
 
 ; -----------------------------------------------------------------------------
 ; On release: if the MOUSE (not the window) is over another tile, swap the two
 ; windows in the order (and their monitors). Released on another monitor but
-; not over a tile, the window joins that monitor. Afterwards the layout is
+; not over a tile, or over a tile with the add modifier held (issue #20), the
+; window joins that monitor. Afterwards the layout is
 ; applied normally, so snapping back after an invalid drop or a resize is not
 ; a special case.
 ; -----------------------------------------------------------------------------
@@ -1338,7 +1342,8 @@ EndFunc   ;==>_Core_OnDragEnd
 ; Drop preview (issue #10): while a tiled window is dragged, highlights what
 ; releasing it now would do - the tile it would swap with, the preselected
 ; half, or the work area of the monitor it would join. Polled from the main
-; loop (hooks only queue events); cheap when no drag is in progress.
+; loop (hooks only queue events); cheap when no drag is in progress. Polling
+; also follows the add modifier (issue #20) being pressed or released.
 ; Hidden when the drag ends, the mouse button is no longer held (lost end
 ; event; keyboard moves get no preview) or the feature is switched off.
 ; -----------------------------------------------------------------------------

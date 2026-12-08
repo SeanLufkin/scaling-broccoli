@@ -9,7 +9,7 @@
 ;   [General]   Layout, Gap, OuterGap, DebounceMs, DebounceMaxMs,
 ;               RestoreOnExit, NewWindowMonitor, Debug, LogFile, ActiveBorderColor,
 ;               InactiveBorderColor, BorderWidth, MasterRatio, MasterCount, DropPreview,
-;               ShowLayoutHint
+;               ShowLayoutHint, DropAddModifier
 ;   [Hotkeys]   <Action>=<AutoIt HotKeySet string>
 ;   [Rule.<n>]  Process, Class, Action (float | tile | ignore)
 ;
@@ -40,6 +40,12 @@ Global Const $CFG_DEFAULT_MASTERRATIO = 50, $CFG_MIN_MASTERRATIO = 10, $CFG_MAX_
 Global Const $CFG_DEFAULT_MASTERCOUNT = 1, $CFG_MIN_MASTERCOUNT = 1, $CFG_MAX_MASTERCOUNT = 10
 Global Const $CFG_DEFAULT_DROPPREVIEW = 1 ; highlight the drop target while dragging (issue #10)
 Global Const $CFG_DEFAULT_SHOWLAYOUTHINT = 1 ; short on-screen hint when the layout changes (issue #15)
+; Modifier key that, held while a window is released over a tile on another
+; monitor, adds it to that monitor instead of swapping (issue #20). Only plain
+; modifiers: releasing Win opens the Start menu. "none" switches it off.
+Global Const $CFG_DROPMOD_CTRL = "ctrl", $CFG_DROPMOD_SHIFT = "shift", $CFG_DROPMOD_ALT = "alt", $CFG_DROPMOD_NONE = "none"
+Global Const $CFG_DROPMOD_ALL = "ctrl|shift|alt|none" ; valid values, in the order of the settings combo box
+Global Const $CFG_DEFAULT_DROPADDMODIFIER = $CFG_DROPMOD_CTRL
 
 ; --- Current values ([General]) --------------------------------------------------
 Global $g_sLayoutName = $CFG_DEFAULT_LAYOUT
@@ -61,6 +67,7 @@ Global $g_iMasterRatioPct = $CFG_DEFAULT_MASTERRATIO ; default share of the main
 Global $g_iMasterCount = $CFG_DEFAULT_MASTERCOUNT    ; default number of windows in the main area
 Global $g_bDropPreview = ($CFG_DEFAULT_DROPPREVIEW = 1)
 Global $g_bShowLayoutHint = ($CFG_DEFAULT_SHOWLAYOUTHINT = 1)
+Global $g_sDropAddModifier = $CFG_DEFAULT_DROPADDMODIFIER
 
 ; --- [Hotkeys] ----------------------------------------------------------------
 ; [i][0] = action name (resolved to the function _Cmd_<Action>)
@@ -150,6 +157,12 @@ Func _Config_Load()
     $g_iMasterCount = _Config_ReadInt("General", "MasterCount", $CFG_DEFAULT_MASTERCOUNT, $CFG_MIN_MASTERCOUNT, $CFG_MAX_MASTERCOUNT)
     $g_bDropPreview = _Config_ReadInt("General", "DropPreview", $CFG_DEFAULT_DROPPREVIEW, 0, 1) = 1
     $g_bShowLayoutHint = _Config_ReadInt("General", "ShowLayoutHint", $CFG_DEFAULT_SHOWLAYOUTHINT, 0, 1) = 1
+    $g_sDropAddModifier = StringLower(StringStripWS(IniRead($g_sConfigFile, "General", "DropAddModifier", $CFG_DEFAULT_DROPADDMODIFIER), 3))
+    If Not _Config_IsValidDropModifier($g_sDropAddModifier) Then
+        _LogWarn("Config [General] DropAddModifier='" & $g_sDropAddModifier & "' is not one of " & _
+                StringReplace($CFG_DROPMOD_ALL, "|", ", ") & ", using '" & $CFG_DEFAULT_DROPADDMODIFIER & "'")
+        $g_sDropAddModifier = $CFG_DEFAULT_DROPADDMODIFIER
+    EndIf
 
     _Config_MigrateHotkeys()
     For $i = 0 To UBound($g_aHotkeys) - 1
@@ -160,6 +173,18 @@ Func _Config_Load()
     _LogInfo("Configuration loaded from " & $g_sConfigFile & " (layout=" & $g_sLayoutName & ", gap=" & $g_iGap & _
             ", outer gap=" & $g_iOuterGap & ", rules=" & $g_iRuleCount & ", debug=" & $g_bDebug & ")")
 EndFunc   ;==>_Config_Load
+
+; -----------------------------------------------------------------------------
+; True if $sValue (already lower case and trimmed) is a valid DropAddModifier.
+; -----------------------------------------------------------------------------
+Func _Config_IsValidDropModifier($sValue)
+    If $sValue = "" Then Return False
+    Local $aValid = StringSplit($CFG_DROPMOD_ALL, "|", 2)
+    For $sValid In $aValid
+        If $sValue == $sValid Then Return True
+    Next
+    Return False
+EndFunc   ;==>_Config_IsValidDropModifier
 
 ; -----------------------------------------------------------------------------
 ; Reads an integer value, validates it and falls back to the default.
@@ -389,6 +414,10 @@ Func _Config_DefaultText()
     $s &= "; 1 = show the layout name (or the new split) briefly in the middle of the monitor" & @CRLF
     $s &= "; when it is changed with a hotkey or in the settings." & @CRLF
     $s &= "ShowLayoutHint=" & $CFG_DEFAULT_SHOWLAYOUTHINT & @CRLF
+    $s &= "; Key held while releasing a dragged window over a window on another monitor:" & @CRLF
+    $s &= "; the dragged window is added to that monitor instead of swapping places." & @CRLF
+    $s &= "; ctrl, shift, alt or none (= off)." & @CRLF
+    $s &= "DropAddModifier=" & $CFG_DEFAULT_DROPADDMODIFIER & @CRLF
     $s &= @CRLF
     $s &= "[Hotkeys]" & @CRLF
     $s &= "; AutoIt HotKeySet syntax: ^ = Ctrl, ! = Alt, + = Shift, # = Win, e.g. ^!{LEFT}" & @CRLF

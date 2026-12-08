@@ -224,6 +224,16 @@ Func _Test_Config()
     _Assert(Not _Config_IsValidInt("abc", 0, 200), "text is not a number")
     _Assert(Not _Config_IsValidInt("", 0, 200), "empty is not a number")
     _Assert(UBound($g_aHotkeys) = UBound($CFG_HOTKEY_DEFAULTS), "hotkey table matches defaults")
+    _Assert(_Config_IsValidDropModifier("ctrl"), "DropAddModifier ctrl is valid")
+    _Assert(_Config_IsValidDropModifier("none"), "DropAddModifier none is valid")
+    _Assert(Not _Config_IsValidDropModifier("win"), "DropAddModifier win is not valid")
+    _Assert(Not _Config_IsValidDropModifier(""), "DropAddModifier empty is not valid")
+    _Assert(Not _Config_IsValidDropModifier("ctrl|shift"), "DropAddModifier ctrl|shift is not valid")
+    Local $aMods = StringSplit($CFG_DROPMOD_ALL, "|", 2)
+    For $sMod In $aMods
+        _Drop_ModifierVk($sMod)
+        _Assert(@error = 0, "DropAddModifier " & $sMod & " has a key code")
+    Next
     _Test_LogFile()
 EndFunc   ;==>_Test_Config
 
@@ -802,6 +812,31 @@ Func _Test_Drop()
     _Assert($s = $DROP_MONITOR, "drop decide: other monitor, no tile = monitor (got " & $s & ")")
     $s = _Drop_Decide(True, True, True, False)
     _Assert($s = $DROP_PRESEL, "drop decide: other monitor, preselected tile = presel (got " & $s & ")")
+
+    ; Add modifier held (issue #20): only matters over a tile on another monitor.
+    $s = _Drop_Decide(True, True, False, False, True)
+    _Assert($s = $DROP_MONITOR, "drop decide: other monitor, over a tile, modifier = monitor (got " & $s & ")")
+    $s = _Drop_Decide(True, False, False, False, True)
+    _Assert($s = $DROP_MONITOR, "drop decide: other monitor, no tile, modifier = monitor (got " & $s & ")")
+    $s = _Drop_Decide(True, True, True, False, True)
+    _Assert($s = $DROP_PRESEL, "drop decide: other monitor, preselected tile, modifier = presel (got " & $s & ")")
+    $s = _Drop_Decide(False, True, False, False, True)
+    _Assert($s = $DROP_SWAP, "drop decide: same monitor, over a tile, modifier = swap (got " & $s & ")")
+    $s = _Drop_Decide(False, False, False, False, True)
+    _Assert($s = $DROP_NONE, "drop decide: same monitor, no tile, modifier = none (got " & $s & ")")
+    $s = _Drop_Decide(False, True, False, True, True)
+    _Assert($s = $DROP_RESIZE, "drop decide: same monitor, resized, modifier = resize (got " & $s & ")")
+
+    Local $iVk = _Drop_ModifierVk("ctrl")
+    _Assert($iVk = 0x11, "drop modifier: ctrl = VK_CONTROL (got " & $iVk & ")")
+    $iVk = _Drop_ModifierVk(" Shift ")
+    _Assert($iVk = 0x10, "drop modifier: ' Shift ' = VK_SHIFT (got " & $iVk & ")")
+    $iVk = _Drop_ModifierVk("ALT")
+    _Assert($iVk = 0x12, "drop modifier: ALT = VK_MENU (got " & $iVk & ")")
+    $iVk = _Drop_ModifierVk("none")
+    _Assert($iVk = 0 And Not @error, "drop modifier: none = 0 without error (got " & $iVk & ")")
+    $iVk = _Drop_ModifierVk("win")
+    _Assert($iVk = 0 And @error = 1, "drop modifier: win is not allowed (got " & $iVk & ")")
 
     Local $aTile[4] = [500, 0, 500, 800], $aWork[4] = [1000, 0, 800, 560]
     Local $a = _Drop_PreviewRect($DROP_SWAP, $aTile, $aWork, "right")

@@ -394,6 +394,15 @@ Func _W32_IsPrimaryMouseButtonDown()
     Return BitAND($aRet[0], 0x8000) <> 0
 EndFunc   ;==>_W32_IsPrimaryMouseButtonDown
 
+; True while the key with the virtual-key code $iVk is held down (left or
+; right key for the generic VK_CONTROL / VK_SHIFT / VK_MENU). False for 0.
+Func _W32_IsKeyDown($iVk)
+    If $iVk = 0 Then Return False
+    Local $aRet = DllCall("user32.dll", "short", "GetAsyncKeyState", "int", $iVk)
+    If @error Then Return False
+    Return BitAND($aRet[0], 0x8000) <> 0
+EndFunc   ;==>_W32_IsKeyDown
+
 ; -----------------------------------------------------------------------------
 ; Elevation of the process that owns a window: 1 = elevated ("run as
 ; administrator"), 0 = not elevated, -1 = unknown (access denied etc.).
