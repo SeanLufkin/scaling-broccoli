@@ -192,17 +192,19 @@ one splitting the previous one).
   any tile, the window simply snaps back.
 - **Drop preview:** while you drag, the tile under the mouse that the window
   would swap with is highlighted (translucent, in the active border colour).
-  Over another monitor but not over a tile there, the whole work area of that
-  monitor is highlighted: the window would be added to it. In the manual
-  layout, over the preselected window, the preselected half is highlighted
-  in orange. No highlight means the window snaps back. The preview uses the
+  Over another monitor but not over a tile there, the window would be added
+  to that monitor: the tile it would get there is highlighted, as its layout
+  would place it. In the manual layout, over the preselected window, the
+  preselected half is highlighted in orange; a window added to a monitor
+  with a preselection goes into the preselected half as well, so that half
+  is shown in orange then, too. No highlight means the window snaps back. The preview uses the
   same rules as the drop itself, so what is highlighted is what happens on
   release. Switch it off in the settings window (*Layout* tab) or with
   `DropPreview=0`.
 - **Add instead of swap:** hold `Ctrl` while releasing a window over a tile on
   **another monitor**: the window is added to that monitor and placed by its
-  layout, instead of swapping places. The preview then highlights the whole
-  monitor. In the manual layout, over the preselected window, it still goes
+  layout, instead of swapping places. The preview then highlights the tile
+  it would get there. In the manual layout, over the preselected window, it still goes
   into the preselected half. On the window's own monitor the key changes
   nothing. Choose another key (`Shift`, `Alt`) or *Off (always swap)* in the
   settings window (*Layout* tab), or set `DropAddModifier` (`ctrl`, `shift`,

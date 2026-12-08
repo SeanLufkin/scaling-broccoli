@@ -75,6 +75,13 @@ Global $g_hDragWnd = 0
 ; "" = hidden) and the action it shows (for the log).
 Global $g_sDropPreviewShown = ""
 Global $g_sDropPreviewAction = ""
+; Tile a dragged window would get on another monitor (issue #21), computed
+; again only when what it depends on changes ($g_sJoinPreviewFor).
+Global $g_sJoinPreviewFor = ""
+Global $g_aJoinPreviewTile = 0
+Global $g_bJoinPreviewPresel = False
+; Counts the layout passes, so cached results notice a new layout.
+Global $g_iLayoutPass = 0
 
 ; =============================================================================
 ; Layout selection
@@ -692,6 +699,7 @@ EndFunc   ;==>_Core_RetryUnmovable
 ; -----------------------------------------------------------------------------
 Func _Core_Relayout()
     $g_bLayoutPending = False
+    $g_iLayoutPass += 1
     Local $iPruned = _Model_PruneDead()
     If $iPruned > 0 Then _LogDebug("Relayout: removed " & $iPruned & " closed window(s) from the model.")
     If IsHWnd($g_hDragWnd) And Not _W32_IsWindow($g_hDragWnd) Then $g_hDragWnd = 0
@@ -708,14 +716,7 @@ Func _Core_Relayout()
         ;    hidden, cloaked or user-maximized ones keep their place but get no
         ;    rectangle).
         $sMonitor = _WorkArea_GetId($iMonitor)
-        $iCount = 0
-        For $i = 0 To $iOrderCount - 1
-            $hWnd = _Order_Get($i)
-            If _Model_Get($hWnd, "Monitor") = $sMonitor And _Core_GetsTile($hWnd) Then
-                $aWindows[$iCount] = $hWnd
-                $iCount += 1
-            EndIf
-        Next
+        $iCount = _Core_CollectTileWindows($sMonitor, $aWindows)
         ; Manual layout: bring the tree up to date (also when no window is
         ; shown, so closed windows leave it) and put the windows in its order.
         $aParams = _Core_GetParams($sMonitor)
@@ -763,6 +764,23 @@ Func _Core_Relayout()
     If $bRetry Then _Core_RequestLayout()
     $g_bBorderOverlayDirty = True
 EndFunc   ;==>_Core_Relayout
+
+; -----------------------------------------------------------------------------
+; Puts the tiled windows of monitor $sMonitor that get a tile into $aWindows,
+; in order ($aWindows must have room for _Order_Count() windows). Returns
+; their number. Shared by the layout pass and the drop preview (issue #21).
+; -----------------------------------------------------------------------------
+Func _Core_CollectTileWindows($sMonitor, ByRef $aWindows)
+    Local $iCount = 0, $hWnd
+    For $i = 0 To _Order_Count() - 1
+        $hWnd = _Order_Get($i)
+        If _Model_Get($hWnd, "Monitor") = $sMonitor And _Core_GetsTile($hWnd) Then
+            $aWindows[$iCount] = $hWnd
+            $iCount += 1
+        EndIf
+    Next
+    Return $iCount
+EndFunc   ;==>_Core_CollectTileWindows
 
 ; -----------------------------------------------------------------------------
 ; Computes the rectangles for $iCount windows on one monitor. If the layout
@@ -841,15 +859,7 @@ Func _Core_PrepareManual($sMonitor, $aArea, ByRef $aWindows, $iCount)
         $sKey = _Model_Key($aAll[$j])
         If _Tree_FindLeaf($aTree, $sKey) >= 0 Then ContinueLoop
         $sTarget = _Core_ManualInsertTarget($aAll[$j], $aTree, $sLastInserted, $sSide)
-        If $sTarget = "" And $aTree[0][0] >= 0 Then
-            $aLeaves = _Tree_Leaves($aTree)
-            $sTarget = $aLeaves[@extended - 1]
-        EndIf
-        If $sSide = "" Then
-            ; bspwm's scheme: split the target along its longer side, as it
-            ; is shown right now.
-            $sSide = _Tree_SideForRect(_Tree_LeafRegion(_Tree_Prune($aTree, $aShown, $iCount), $sTarget, $aArea))
-        EndIf
+        _Tree_ResolveInsert($aTree, $aShown, $iCount, $aArea, $sTarget, $sSide)
         _Tree_Insert($aTree, $sKey, $sTarget, $sSide)
         _LogDebug("Manual layout: " & $sKey & ($sTarget = "" ? " is the first window" : " placed " & $sSide & " of " & $sTarget))
         $sLastInserted = $sKey
@@ -881,29 +891,53 @@ EndFunc   ;==>_Core_PrepareManual
 ; $sSide is set for 1 and 2, otherwise "" (longer side).
 ; -----------------------------------------------------------------------------
 Func _Core_ManualInsertTarget($hWnd, $aTree, $sLastInserted, ByRef $sSide)
-    $sSide = ""
-    Local $sTarget = _Model_Get($hWnd, "ManualTarget", "")
-    If $sTarget <> "" Then
-        Local $sHintSide = _Model_Get($hWnd, "ManualSide", "")
+    Local $sSource
+    Local $sTarget = _Core_ManualPeekTarget($hWnd, $aTree, $sLastInserted, $sSide, $sSource)
+    ; The hotkey hint is used once, also when its window is gone.
+    If _Model_Get($hWnd, "ManualTarget", "") <> "" Then
         _Model_Set($hWnd, "ManualTarget", "")
         _Model_Set($hWnd, "ManualSide", "")
-        If _Tree_FindLeaf($aTree, $sTarget) >= 0 Then
-            $sSide = $sHintSide
-            Return $sTarget
-        EndIf
     EndIf
-    If $g_sPreselKey <> "" And _Tree_FindLeaf($aTree, $g_sPreselKey) >= 0 Then
-        $sTarget = $g_sPreselKey
-        $sSide = $g_sPreselSide
+    If $sSource = "presel" Then
         _LogInfo("Manual layout: new window placed " & $sSide & " of the preselected window.")
         _Core_ClearPreselect()
+    EndIf
+    Return $sTarget
+EndFunc   ;==>_Core_ManualInsertTarget
+
+; -----------------------------------------------------------------------------
+; The choice of _Core_ManualInsertTarget without using anything up, for the
+; drop preview (issue #21). $sSource tells which rule decided: "hint",
+; "presel", "last", "focus", "prevfocus" or "end".
+; -----------------------------------------------------------------------------
+Func _Core_ManualPeekTarget($hWnd, $aTree, $sLastInserted, ByRef $sSide, ByRef $sSource)
+    $sSide = ""
+    Local $sTarget = _Model_Get($hWnd, "ManualTarget", "")
+    If $sTarget <> "" And _Tree_FindLeaf($aTree, $sTarget) >= 0 Then
+        $sSide = _Model_Get($hWnd, "ManualSide", "")
+        $sSource = "hint"
         Return $sTarget
     EndIf
-    If $sLastInserted <> "" Then Return $sLastInserted
-    If _Tree_FindLeaf($aTree, $g_sFocusKey) >= 0 Then Return $g_sFocusKey
-    If _Tree_FindLeaf($aTree, $g_sPrevFocusKey) >= 0 Then Return $g_sPrevFocusKey
+    If $g_sPreselKey <> "" And _Tree_FindLeaf($aTree, $g_sPreselKey) >= 0 Then
+        $sSide = $g_sPreselSide
+        $sSource = "presel"
+        Return $g_sPreselKey
+    EndIf
+    If $sLastInserted <> "" Then
+        $sSource = "last"
+        Return $sLastInserted
+    EndIf
+    If _Tree_FindLeaf($aTree, $g_sFocusKey) >= 0 Then
+        $sSource = "focus"
+        Return $g_sFocusKey
+    EndIf
+    If _Tree_FindLeaf($aTree, $g_sPrevFocusKey) >= 0 Then
+        $sSource = "prevfocus"
+        Return $g_sPrevFocusKey
+    EndIf
+    $sSource = "end"
     Return ""
-EndFunc   ;==>_Core_ManualInsertTarget
+EndFunc   ;==>_Core_ManualPeekTarget
 
 ; -----------------------------------------------------------------------------
 ; NewWindowMonitor=focused (issue #8): a window that opened while TilingWM
@@ -1302,6 +1336,58 @@ Func _Core_GetDropAction($hWnd, $aCursor, ByRef $iTile, ByRef $hTarget, ByRef $i
 EndFunc   ;==>_Core_GetDropAction
 
 ; -----------------------------------------------------------------------------
+; Tile [x, y, w, h] the dragged window $hWnd would get if it joined monitor
+; $iMonitor now ($DROP_MONITOR, issue #21), computed like the layout pass
+; that follows the drop. $bPresel is set if it would go into the preselected
+; half (manual layout). @error = 1 if no tile could be computed. Changes
+; nothing.
+; -----------------------------------------------------------------------------
+Func _Core_PredictJoinTile($hWnd, $iMonitor, ByRef $bPresel)
+    $bPresel = False
+    Local $sMonitor = _WorkArea_GetId($iMonitor)
+    If $sMonitor = "" Then Return SetError(1, 0, 0)
+    Local $aArea = _WorkArea_Get($iMonitor), $aParams = _Core_GetParams($sMonitor), $aRect
+    Local $aWindows[_Order_Count() + 1]
+    Local $iCount = _Core_CollectTileWindows($sMonitor, $aWindows)
+    If Not _Core_IsManual() Then
+        ; Appended to the order (_Core_MoveToMonitor): the last tile.
+        $aRect = _Drop_AddedTile($g_iLayoutIndex, $aArea, $iCount, $g_iGap, $g_iOuterGap, $aParams)
+        Return SetError(@error, 0, $aRect)
+    EndIf
+    Local $aShown[$iCount + 1], $sSide, $sSource
+    For $i = 0 To $iCount - 1
+        $aShown[$i] = _Model_Key($aWindows[$i])
+    Next
+    Local $sTarget = _Core_ManualPeekTarget($hWnd, $aParams[$LAYOUT_P_TREE], "", $sSide, $sSource)
+    $bPresel = ($sSource = "presel")
+    $aRect = _Drop_AddedTileManual($g_iLayoutIndex, $aArea, $g_iGap, $g_iOuterGap, $aParams, $aShown, $iCount, _
+            _Model_Key($hWnd), $sTarget, $sSide)
+    Return SetError(@error, 0, $aRect)
+EndFunc   ;==>_Core_PredictJoinTile
+
+; Text "x,y,w,h" of a rectangle for the log.
+Func _Core_RectText($aRect)
+    If Not IsArray($aRect) Then Return "-"
+    Return $aRect[0] & "," & $aRect[1] & "," & $aRect[2] & "," & $aRect[3]
+EndFunc   ;==>_Core_RectText
+
+; -----------------------------------------------------------------------------
+; Debug check after a drop that added $hWnd to another monitor (issue #21):
+; logs the tile the preview predicted and the tile the window got.
+; -----------------------------------------------------------------------------
+Func _Core_LogJoinPrediction($hWnd, $aPredicted)
+    If Not $g_bDebug Then Return
+    Local $iTile = _Core_FindTileIndex($hWnd), $aGot = 0
+    If $iTile >= 0 Then
+        Local $aTile[4] = [$g_aLastTiles[$iTile][1], $g_aLastTiles[$iTile][2], $g_aLastTiles[$iTile][3], $g_aLastTiles[$iTile][4]]
+        $aGot = $aTile
+    EndIf
+    Local $sPredicted = _Core_RectText($aPredicted), $sGot = _Core_RectText($aGot)
+    _LogDebug("Drop preview check: predicted " & $sPredicted & ", got " & $sGot & _
+            ($sPredicted = $sGot ? " (match)" : " (MISMATCH)"))
+EndFunc   ;==>_Core_LogJoinPrediction
+
+; -----------------------------------------------------------------------------
 ; On release: if the MOUSE (not the window) is over another tile, swap the two
 ; windows in the order (and their monitors). Released on another monitor but
 ; not over a tile, or over a tile with the add modifier held (issue #20), the
@@ -1317,9 +1403,10 @@ Func _Core_OnDragEnd($hWnd)
     _Model_Set($hWnd, "Dragging", False)
     If $g_bPaused Then Return ; the window stays where the user put it
 
+    Local $sAction = $DROP_NONE, $aPredicted = 0, $bPresel
     If $bWasDragging Then
         Local $iTile, $hTarget, $iDropMonitor
-        Local $sAction = _Core_GetDropAction($hWnd, _W32_GetCursorPos(), $iTile, $hTarget, $iDropMonitor)
+        $sAction = _Core_GetDropAction($hWnd, _W32_GetCursorPos(), $iTile, $hTarget, $iDropMonitor)
         _LogDebug("Drop: " & $sAction & " (tile " & $iTile & ", monitor " & $iDropMonitor & ")")
         Switch $sAction
             Case $DROP_PRESEL
@@ -1328,6 +1415,7 @@ Func _Core_OnDragEnd($hWnd)
                 If _Core_SwapWindows($hWnd, $hTarget) Then _LogInfo("Swapped " & _Core_Describe($hWnd) & " with " & _Core_Describe($hTarget))
             Case $DROP_MONITOR
                 ; Joins that monitor at the end of its order.
+                If $g_bDebug Then $aPredicted = _Core_PredictJoinTile($hWnd, $iDropMonitor, $bPresel)
                 _Core_MoveToMonitor($hWnd, $iDropMonitor)
             Case $DROP_RESIZE
                 ; Adjustable layouts take the new size over (issue #4), the
@@ -1336,6 +1424,7 @@ Func _Core_OnDragEnd($hWnd)
         EndSwitch
     EndIf
     _Core_Relayout()
+    If $sAction = $DROP_MONITOR Then _Core_LogJoinPrediction($hWnd, $aPredicted)
 EndFunc   ;==>_Core_OnDragEnd
 
 ; -----------------------------------------------------------------------------
@@ -1364,24 +1453,46 @@ Func _Core_UpdateDropPreview()
             $aTile[$j] = $g_aLastTiles[$iTile][$j + 1]
         Next
     EndIf
+    If $sAction = $DROP_MONITOR Then __Core_UpdateJoinPreview($iDropMonitor)
     If $sAction <> $g_sDropPreviewAction Then
-        _LogDebug("Drop preview: " & $sAction & " (tile " & $iTile & ", monitor " & $iDropMonitor & ")")
+        _LogDebug("Drop preview: " & $sAction & " (tile " & $iTile & ", monitor " & $iDropMonitor & ")" & _
+                ($sAction = $DROP_MONITOR ? " at " & _Core_RectText($g_aJoinPreviewTile) & ($g_bJoinPreviewPresel ? " (preselected half)" : "") : ""))
         $g_sDropPreviewAction = $sAction
     EndIf
-    Local $aRect = _Drop_PreviewRect($sAction, $aTile, _WorkArea_Get($iDropMonitor), $g_sPreselSide)
+    Local $aRect = _Drop_PreviewRect($sAction, $aTile, $g_aJoinPreviewTile, $g_sPreselSide)
     If @error Then
         __Core_HideDropOverlay() ; nothing to show for this action
         Return
     EndIf
-    Local $iRgb = ($sAction = $DROP_PRESEL ? $CORE_PRESEL_RGB : ($g_iActiveBorderRgb >= 0 ? $g_iActiveBorderRgb : $CORE_DROP_RGB))
+    Local $bOrange = ($sAction = $DROP_PRESEL Or ($sAction = $DROP_MONITOR And $g_bJoinPreviewPresel))
+    Local $iRgb = ($bOrange ? $CORE_PRESEL_RGB : ($g_iActiveBorderRgb >= 0 ? $g_iActiveBorderRgb : $CORE_DROP_RGB))
     Local $sShown = $aRect[0] & "|" & $aRect[1] & "|" & $aRect[2] & "|" & $aRect[3] & "|" & $iRgb
     If $sShown = $g_sDropPreviewShown Then Return ; unchanged: do not touch the window
     If _Border_ShowDrop($aRect, $iRgb) Then $g_sDropPreviewShown = $sShown
 EndFunc   ;==>_Core_UpdateDropPreview
 
+; -----------------------------------------------------------------------------
+; Brings $g_aJoinPreviewTile up to date for monitor $iMonitor (issue #21).
+; Computed again only when the monitor, the layout pass, the preselection or
+; the focus changed, not on every poll. If no tile can be computed, the whole
+; work area is shown.
+; -----------------------------------------------------------------------------
+Func __Core_UpdateJoinPreview($iMonitor)
+    Local $sFor = $iMonitor & "|" & $g_iLayoutPass & "|" & $g_sPreselKey & "|" & $g_sPreselSide & "|" & _
+            $g_sFocusKey & "|" & $g_sPrevFocusKey
+    If $sFor = $g_sJoinPreviewFor Then Return
+    $g_sJoinPreviewFor = $sFor
+    $g_aJoinPreviewTile = _Core_PredictJoinTile($g_hDragWnd, $iMonitor, $g_bJoinPreviewPresel)
+    If @error Then
+        $g_aJoinPreviewTile = _WorkArea_Get($iMonitor)
+        $g_bJoinPreviewPresel = False
+    EndIf
+EndFunc   ;==>__Core_UpdateJoinPreview
+
 ; Hides the preview (drag ended or cancelled, feature off).
 Func _Core_HideDropPreview()
     $g_sDropPreviewAction = ""
+    $g_sJoinPreviewFor = ""
     __Core_HideDropOverlay()
 EndFunc   ;==>_Core_HideDropPreview
 

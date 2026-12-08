@@ -86,21 +86,65 @@ Func _Drop_ModifierVk($sName)
 EndFunc   ;==>_Drop_ModifierVk
 
 ; -----------------------------------------------------------------------------
+; Tile [x, y, w, h] that a window joining a monitor gets in every layout
+; except "manual" (issue #21): it is appended to the monitor's order, so it
+; is the last of $iCount + 1 windows. @error = 1 if the layout fails.
+; Pure function.
+; -----------------------------------------------------------------------------
+Func _Drop_AddedTile($iLayout, $aWorkArea, $iCount, $iGap, $iOuterGap, $aParams)
+    Local $aRects = _Layout_Compute($iLayout, $aWorkArea, $iCount + 1, $iGap, $iOuterGap, $aParams)
+    If @error Then Return SetError(1, 0, 0)
+    Local $aRect[4] = [$aRects[$iCount][0], $aRects[$iCount][1], $aRects[$iCount][2], $aRects[$iCount][3]]
+    Return $aRect
+EndFunc   ;==>_Drop_AddedTile
+
+; -----------------------------------------------------------------------------
+; Tile [x, y, w, h] that window $sKey gets in the manual layout when it joins
+; a monitor (issue #21): it is inserted into the monitor's full tree
+; ($aParams[$LAYOUT_P_TREE]) next to $sTarget on $sSide ("" = defaults, see
+; _Tree_ResolveInsert), and the tiles are computed for the $iShown shown
+; windows ($aShown, keys) plus the new one, as the layout pass does.
+; @error = 1 if no tile could be computed. Pure function.
+; -----------------------------------------------------------------------------
+Func _Drop_AddedTileManual($iLayout, $aWorkArea, $iGap, $iOuterGap, $aParams, $aShown, $iShown, $sKey, $sTarget, $sSide)
+    Local $aTree = $aParams[$LAYOUT_P_TREE]
+    _Tree_ResolveInsert($aTree, $aShown, $iShown, $aWorkArea, $sTarget, $sSide)
+    _Tree_Insert($aTree, $sKey, $sTarget, $sSide)
+    Local $aKeys[$iShown + 1]
+    For $i = 0 To $iShown - 1
+        $aKeys[$i] = $aShown[$i]
+    Next
+    $aKeys[$iShown] = $sKey
+    Local $aView = $aParams
+    $aView[$LAYOUT_P_TREE] = _Tree_Prune($aTree, $aKeys, $iShown + 1)
+    Local $aLeaves = _Tree_Leaves($aView[$LAYOUT_P_TREE]), $iLeaves = @extended, $iIndex = -1
+    For $i = 0 To $iLeaves - 1
+        If $aLeaves[$i] = $sKey Then $iIndex = $i
+    Next
+    If $iIndex < 0 Or $iLeaves <> $iShown + 1 Then Return SetError(1, 0, 0)
+    Local $aRects = _Layout_Compute($iLayout, $aWorkArea, $iShown + 1, $iGap, $iOuterGap, $aView)
+    If @error Then Return SetError(1, 0, 0)
+    Local $aRect[4] = [$aRects[$iIndex][0], $aRects[$iIndex][1], $aRects[$iIndex][2], $aRects[$iIndex][3]]
+    Return $aRect
+EndFunc   ;==>_Drop_AddedTileManual
+
+; -----------------------------------------------------------------------------
 ; Area to highlight for an action, as [x, y, w, h], or 0 (with @error = 1)
 ; when nothing is shown:
 ;   $DROP_SWAP     the target tile $aTile
 ;   $DROP_PRESEL   the preselected half of the target tile ($sPreselSide)
-;   $DROP_MONITOR  the work area $aWorkArea of the target monitor
+;   $DROP_MONITOR  $aJoinTile, the tile the window would get on the target
+;                  monitor (see _Drop_AddedTile / _Drop_AddedTileManual)
 ; Pure function.
 ; -----------------------------------------------------------------------------
-Func _Drop_PreviewRect($sAction, $aTile, $aWorkArea, $sPreselSide)
+Func _Drop_PreviewRect($sAction, $aTile, $aJoinTile, $sPreselSide)
     Switch $sAction
         Case $DROP_SWAP
             Return $aTile
         Case $DROP_PRESEL
             Return _Border_CalcMarker($aTile, $sPreselSide)
         Case $DROP_MONITOR
-            Return $aWorkArea
+            Return $aJoinTile
     EndSwitch
     Return SetError(1, 0, 0)
 EndFunc   ;==>_Drop_PreviewRect

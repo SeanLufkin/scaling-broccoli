@@ -216,6 +216,65 @@ Func _Test_Queue()
     _Assert(Not _Queue_PopCommand($hWnd, $sAction), "command queue empty again")
 EndFunc   ;==>_Test_Queue
 
+; Tile a window gets when it joins another monitor (issue #21): area
+; 0,0 1000x800, no gaps.
+Func _Test_DropAddedTile()
+    Local $aArea[4] = [0, 0, 1000, 800], $a
+    Local $iColumns = _Layout_Find("columns"), $iManual = _Layout_Find("manual")
+    $a = _Drop_AddedTile($iColumns, $aArea, 1, 0, 0, $g_aTestParams)
+    _Assert(Not @error And _RectIs($a, 500, 0, 500, 800), "join tile: columns, 1 window -> right half (got " & _RectStr($a) & ")")
+    $a = _Drop_AddedTile($iColumns, $aArea, 0, 0, 0, $g_aTestParams)
+    _Assert(Not @error And _RectIs($a, 0, 0, 1000, 800), "join tile: empty monitor -> whole area (got " & _RectStr($a) & ")")
+    $a = _Drop_AddedTile($iColumns, $aArea, 0, 8, 10, $g_aTestParams)
+    _Assert(Not @error And _RectIs($a, 10, 10, 980, 780), "join tile: empty monitor, outer gap 10 (got " & _RectStr($a) & ")")
+
+    ; Manual: A alone, new window B.
+    Local $t = _Tree_New(), $aShown[3] = ["A", "", ""]
+    _Tree_Insert($t, "A", "", "right")
+    $a = _Drop_AddedTileManual($iManual, $aArea, 0, 0, _ManualParams($t), $aShown, 1, "B", "", "")
+    _Assert(Not @error And _RectIs($a, 500, 0, 500, 800), "join tile manual: wide A is split, B right (got " & _RectStr($a) & ")")
+    $a = _Drop_AddedTileManual($iManual, $aArea, 0, 0, _ManualParams($t), $aShown, 1, "B", "A", "down")
+    _Assert(Not @error And _RectIs($a, 0, 400, 1000, 400), "join tile manual: preselected A down -> lower half (got " & _RectStr($a) & ")")
+    $a = _Drop_AddedTileManual($iManual, $aArea, 0, 0, _ManualParams($t), $aShown, 1, "B", "A", "left")
+    _Assert(Not @error And _RectIs($a, 0, 0, 500, 800), "join tile manual: A left -> left half (got " & _RectStr($a) & ")")
+    _Assert(_Tree_FindLeaf($t, "B") < 0, "join tile manual: the tree itself is not changed")
+
+    ; A and B (right of A), B minimized (not shown): the new window C splits
+    ; the last leaf B and gets its place while B is hidden.
+    _Tree_Insert($t, "B", "A", "right")
+    $a = _Drop_AddedTileManual($iManual, $aArea, 0, 0, _ManualParams($t), $aShown, 1, "C", "", "")
+    _Assert(Not @error And _RectIs($a, 500, 0, 500, 800), "join tile manual: hidden B split, C right half (got " & _RectStr($a) & ")")
+    ; Both shown, the window active before the drag is A (left half, higher
+    ; than wide): C goes below A.
+    $aShown[1] = "B"
+    $a = _Drop_AddedTileManual($iManual, $aArea, 0, 0, _ManualParams($t), $aShown, 2, "C", "A", "")
+    _Assert(Not @error And _RectIs($a, 0, 400, 500, 400), "join tile manual: high A split, C below A (got " & _RectStr($a) & ")")
+
+    ; _Tree_ResolveInsert: defaults for target and side.
+    Local $sTarget = "", $sSide = ""
+    _Tree_ResolveInsert($t, $aShown, 2, $aArea, $sTarget, $sSide)
+    _Assert($sTarget = "B" And $sSide = "down", "resolve insert: last leaf B, high -> down (got " & $sTarget & " " & $sSide & ")")
+    $sTarget = "A"
+    $sSide = "left"
+    _Tree_ResolveInsert($t, $aShown, 2, $aArea, $sTarget, $sSide)
+    _Assert($sTarget = "A" And $sSide = "left", "resolve insert: given target and side are kept (got " & $sTarget & " " & $sSide & ")")
+    Local $tEmpty = _Tree_New()
+    $sTarget = ""
+    $sSide = ""
+    _Tree_ResolveInsert($tEmpty, $aShown, 0, $aArea, $sTarget, $sSide)
+    _Assert($sTarget = "", "resolve insert: empty tree has no target (got " & $sTarget & ")")
+EndFunc   ;==>_Test_DropAddedTile
+
+Func _RectIs($a, $iX, $iY, $iW, $iH)
+    If Not IsArray($a) Or UBound($a) < 4 Then Return False
+    Return $a[0] = $iX And $a[1] = $iY And $a[2] = $iW And $a[3] = $iH
+EndFunc   ;==>_RectIs
+
+Func _RectStr($a)
+    If Not IsArray($a) Or UBound($a) < 4 Then Return "-"
+    Return $a[0] & "," & $a[1] & " " & $a[2] & "x" & $a[3]
+EndFunc   ;==>_RectStr
+
 Func _Test_Config()
     _Assert(_Config_IsValidInt("8", 0, 200), "valid number")
     _Assert(_Config_IsValidInt(" 0 ", 0, 200), "number with spaces")
@@ -857,11 +916,13 @@ Func _Test_Drop()
     $a = _Drop_PreviewRect($DROP_PRESEL, $aTile, $aWork, "down")
     _Assert(Not @error And $a[0] = 500 And $a[1] = 400 And $a[2] = 500 And $a[3] = 400, "drop preview: presel shows the lower half")
     $a = _Drop_PreviewRect($DROP_MONITOR, $aTile, $aWork, "right")
-    _Assert(Not @error And $a[0] = 1000 And $a[3] = 560, "drop preview: monitor shows the work area")
+    _Assert(Not @error And $a[0] = 1000 And $a[3] = 560, "drop preview: monitor shows the tile it would get")
     _Drop_PreviewRect($DROP_NONE, $aTile, $aWork, "right")
     _Assert(@error = 1, "drop preview: none shows nothing")
     _Drop_PreviewRect($DROP_RESIZE, $aTile, $aWork, "right")
     _Assert(@error = 1, "drop preview: resize shows nothing")
+
+    _Test_DropAddedTile()
 EndFunc   ;==>_Test_Drop
 
 Func _Test_Osd()

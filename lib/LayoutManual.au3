@@ -197,6 +197,22 @@ Func _Tree_SideForRect($aRect)
     Return ($aRect[2] >= $aRect[3] ? "right" : "down")
 EndFunc   ;==>_Tree_SideForRect
 
+; -----------------------------------------------------------------------------
+; Fills in the defaults for inserting a window into $aTree: no $sTarget = the
+; last leaf (if the tree is not empty), no $sSide = the longer side of the
+; target as it is shown now ($aShown: keys of the $iShown shown windows,
+; $aArea: work area). Used by the layout pass and by the drop preview, so
+; both place a new window the same way.
+; -----------------------------------------------------------------------------
+Func _Tree_ResolveInsert($aTree, $aShown, $iShown, $aArea, ByRef $sTarget, ByRef $sSide)
+    If $sTarget = "" And $aTree[0][0] >= 0 Then
+        Local $aLeaves = _Tree_Leaves($aTree), $iLeaves = @extended
+        $sTarget = $aLeaves[$iLeaves - 1]
+    EndIf
+    ; bspwm's scheme: split the target along its longer side.
+    If $sSide = "" Then $sSide = _Tree_SideForRect(_Tree_LeafRegion(_Tree_Prune($aTree, $aShown, $iShown), $sTarget, $aArea))
+EndFunc   ;==>_Tree_ResolveInsert
+
 ; Text for the log, e.g. h(0.5: 0x..A, v(0.5: 0x..B, 0x..C)).
 Func _Tree_Describe($aTree)
     If $aTree[0][0] < 0 Then Return "(empty)"
