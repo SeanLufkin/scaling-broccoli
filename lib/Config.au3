@@ -195,11 +195,15 @@ EndFunc   ;==>_Config_IsValidDropModifier
 ; default with @error = 1. Pure functions.
 ; -----------------------------------------------------------------------------
 Func _Config_DropModifierLabel($sValue)
-    Return __Config_MapItem($sValue, $CFG_DROPMOD_ALL, $CFG_DROPMOD_LABELS, $CFG_DEFAULT_DROPADDMODIFIER)
+    ; A user function's @error does not survive its plain Return: pass it on.
+    Local $sResult = __Config_MapItem($sValue, $CFG_DROPMOD_ALL, $CFG_DROPMOD_LABELS, $CFG_DEFAULT_DROPADDMODIFIER)
+    Return SetError(@error, 0, $sResult)
 EndFunc   ;==>_Config_DropModifierLabel
 
 Func _Config_DropModifierFromLabel($sLabel)
-    Return __Config_MapItem($sLabel, $CFG_DROPMOD_LABELS, $CFG_DROPMOD_ALL, $CFG_DEFAULT_DROPADDMODIFIER)
+    ; A user function's @error does not survive its plain Return: pass it on.
+    Local $sResult = __Config_MapItem($sLabel, $CFG_DROPMOD_LABELS, $CFG_DROPMOD_ALL, $CFG_DEFAULT_DROPADDMODIFIER)
+    Return SetError(@error, 0, $sResult)
 EndFunc   ;==>_Config_DropModifierFromLabel
 
 ; Item of $sTo at the position of $sItem in $sFrom (both "|"-separated, same

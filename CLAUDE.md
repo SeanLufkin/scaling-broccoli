@@ -71,6 +71,8 @@ summary comment describing what was implemented.
   (Q = @, E = €, M = µ, 2 3 7 8 9 0 ß + <) with plain Ctrl+Alt.
 - `@error` / `@extended` are reset by the next function call: store them in
   a variable before calling anything else (including GUI functions).
+  A user function that returns another function's result with a plain
+  `Return` loses its `@error`: use `Return SetError(@error, 0, $result)`.
 - `GUICtrlSetData` on a combo box adds items; use a leading `|` to replace
   the list (`_Settings_SetComboItems`).
 - Window moves must be asynchronous (`SWP_ASYNCWINDOWPOS`,

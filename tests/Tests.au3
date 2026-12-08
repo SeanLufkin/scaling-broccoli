@@ -236,6 +236,8 @@ Func _Test_Config()
     _Assert(@error = 1 And $sLabel = "Ctrl", "DropAddModifier label of bogus = default Ctrl (got " & $sLabel & ")")
     Local $sValue = _Config_DropModifierFromLabel("Off (always swap)")
     _Assert($sValue = "off", "DropAddModifier value of 'Off (always swap)' (got " & $sValue & ")")
+    $sValue = _Config_DropModifierFromLabel("bogus")
+    _Assert(@error = 1 And $sValue = "ctrl", "DropAddModifier value of bogus = default ctrl (got " & $sValue & ")")
     $sValue = _Config_DropModifierFromLabel("Shift")
     _Assert($sValue = "shift", "DropAddModifier value of 'Shift' (got " & $sValue & ")")
     _Assert(UBound(StringSplit($CFG_DROPMOD_ALL, "|", 2)) = UBound(StringSplit($CFG_DROPMOD_LABELS, "|", 2)), _
