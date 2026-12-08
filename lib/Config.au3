@@ -42,9 +42,12 @@ Global Const $CFG_DEFAULT_DROPPREVIEW = 1 ; highlight the drop target while drag
 Global Const $CFG_DEFAULT_SHOWLAYOUTHINT = 1 ; short on-screen hint when the layout changes (issue #15)
 ; Modifier key that, held while a window is released over a tile on another
 ; monitor, adds it to that monitor instead of swapping (issue #20). Only plain
-; modifiers: releasing Win opens the Start menu. "none" switches it off.
-Global Const $CFG_DROPMOD_CTRL = "ctrl", $CFG_DROPMOD_SHIFT = "shift", $CFG_DROPMOD_ALT = "alt", $CFG_DROPMOD_NONE = "none"
-Global Const $CFG_DROPMOD_ALL = "ctrl|shift|alt|none" ; valid values, in the order of the settings combo box
+; modifiers: releasing Win opens the Start menu. "off" switches the feature
+; off: windows dropped over a tile on another monitor always swap.
+Global Const $CFG_DROPMOD_CTRL = "ctrl", $CFG_DROPMOD_SHIFT = "shift", $CFG_DROPMOD_ALT = "alt", $CFG_DROPMOD_OFF = "off"
+Global Const $CFG_DROPMOD_ALL = "ctrl|shift|alt|off" ; valid values, in the order of the settings combo box
+; Texts shown in the settings combo box, in the same order as $CFG_DROPMOD_ALL.
+Global Const $CFG_DROPMOD_LABELS = "Ctrl|Shift|Alt|Off (always swap)"
 Global Const $CFG_DEFAULT_DROPADDMODIFIER = $CFG_DROPMOD_CTRL
 
 ; --- Current values ([General]) --------------------------------------------------
@@ -185,6 +188,35 @@ Func _Config_IsValidDropModifier($sValue)
     Next
     Return False
 EndFunc   ;==>_Config_IsValidDropModifier
+
+; -----------------------------------------------------------------------------
+; Settings combo box text for a DropAddModifier value and back (same position
+; in $CFG_DROPMOD_ALL and $CFG_DROPMOD_LABELS). Unknown input returns the
+; default with @error = 1. Pure functions.
+; -----------------------------------------------------------------------------
+Func _Config_DropModifierLabel($sValue)
+    Return __Config_MapItem($sValue, $CFG_DROPMOD_ALL, $CFG_DROPMOD_LABELS, $CFG_DEFAULT_DROPADDMODIFIER)
+EndFunc   ;==>_Config_DropModifierLabel
+
+Func _Config_DropModifierFromLabel($sLabel)
+    Return __Config_MapItem($sLabel, $CFG_DROPMOD_LABELS, $CFG_DROPMOD_ALL, $CFG_DEFAULT_DROPADDMODIFIER)
+EndFunc   ;==>_Config_DropModifierFromLabel
+
+; Item of $sTo at the position of $sItem in $sFrom (both "|"-separated, same
+; order as $CFG_DROPMOD_ALL). Not found: the item of $sTo at the position of
+; the value $sDefault, with @error = 1.
+Func __Config_MapItem($sItem, $sFrom, $sTo, $sDefault)
+    Local $aFrom = StringSplit($sFrom, "|", 2), $aTo = StringSplit($sTo, "|", 2)
+    For $i = 0 To UBound($aFrom) - 1
+        If $aFrom[$i] = $sItem Then Return $aTo[$i]
+    Next
+    ; Not found: the entry for the default value.
+    Local $aValues = StringSplit($CFG_DROPMOD_ALL, "|", 2)
+    For $i = 0 To UBound($aValues) - 1
+        If $aValues[$i] = $sDefault Then Return SetError(1, 0, $aTo[$i])
+    Next
+    Return SetError(1, 0, $sDefault)
+EndFunc   ;==>__Config_MapItem
 
 ; -----------------------------------------------------------------------------
 ; Reads an integer value, validates it and falls back to the default.
@@ -416,7 +448,7 @@ Func _Config_DefaultText()
     $s &= "ShowLayoutHint=" & $CFG_DEFAULT_SHOWLAYOUTHINT & @CRLF
     $s &= "; Key held while releasing a dragged window over a window on another monitor:" & @CRLF
     $s &= "; the dragged window is added to that monitor instead of swapping places." & @CRLF
-    $s &= "; ctrl, shift, alt or none (= off)." & @CRLF
+    $s &= "; ctrl, shift, alt, or off (= always swap places)." & @CRLF
     $s &= "DropAddModifier=" & $CFG_DEFAULT_DROPADDMODIFIER & @CRLF
     $s &= @CRLF
     $s &= "[Hotkeys]" & @CRLF

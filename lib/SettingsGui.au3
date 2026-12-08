@@ -231,7 +231,7 @@ Func _Settings_CreateLayoutTab()
     GUICtrlCreateLabel("Key to add instead of swap:", $iLabelX, __Settings_Px(216), __Settings_Px(190), __Settings_Px(20))
     $g_idSetDropAddModifier = GUICtrlCreateCombo("", $iFieldX, __Settings_Px(212), __Settings_Px(100), __Settings_Px(120), $SET_CBS_DROPDOWNLIST)
     GUICtrlSetTip($g_idSetDropAddModifier, "Hold this key while releasing a dragged window over a window on another monitor: " & _
-            "the dragged window is added to that monitor by its layout instead of swapping places. none = off.")
+            "the dragged window is added to that monitor by its layout instead of swapping places. Off = always swap.")
 
     GUICtrlCreateLabel( _
             "Layouts: fibonacci, master-stack (main area left), wide (main area on top), centered-master " & _
@@ -352,7 +352,7 @@ Func _Settings_LoadCurrentValues()
     GUICtrlSetData($g_idSetMasterCount, $g_iMasterCount)
     GUICtrlSetState($g_idSetDropPreview, ($g_bDropPreview ? $GUI_CHECKED : $GUI_UNCHECKED))
     GUICtrlSetState($g_idSetShowLayoutHint, ($g_bShowLayoutHint ? $GUI_CHECKED : $GUI_UNCHECKED))
-    _Settings_SetComboItems($g_idSetDropAddModifier, $CFG_DROPMOD_ALL, $g_sDropAddModifier)
+    _Settings_SetComboItems($g_idSetDropAddModifier, $CFG_DROPMOD_LABELS, _Config_DropModifierLabel($g_sDropAddModifier))
 
     GUICtrlSetState($g_idSetNewWindowFocused, ($g_sNewWindowMonitor = $CFG_NEWWINDOW_FOCUSED ? $GUI_CHECKED : $GUI_UNCHECKED))
     _Settings_LoadAutostart()
@@ -644,7 +644,7 @@ Func _Settings_OnDefaults()
     GUICtrlSetData($g_idSetMasterCount, $CFG_DEFAULT_MASTERCOUNT)
     GUICtrlSetState($g_idSetDropPreview, ($CFG_DEFAULT_DROPPREVIEW = 1 ? $GUI_CHECKED : $GUI_UNCHECKED))
     GUICtrlSetState($g_idSetShowLayoutHint, ($CFG_DEFAULT_SHOWLAYOUTHINT = 1 ? $GUI_CHECKED : $GUI_UNCHECKED))
-    _Settings_SetComboItems($g_idSetDropAddModifier, $CFG_DROPMOD_ALL, $CFG_DEFAULT_DROPADDMODIFIER)
+    _Settings_SetComboItems($g_idSetDropAddModifier, $CFG_DROPMOD_LABELS, _Config_DropModifierLabel($CFG_DEFAULT_DROPADDMODIFIER))
     GUICtrlSetState($g_idSetNewWindowFocused, ($CFG_DEFAULT_NEWWINDOWMONITOR = $CFG_NEWWINDOW_FOCUSED ? $GUI_CHECKED : $GUI_UNCHECKED))
     _Settings_SetGeneral($CFG_DEFAULT_GAP, $CFG_DEFAULT_OUTERGAP, $CFG_DEFAULT_DEBOUNCE, $CFG_DEFAULT_DEBOUNCEMAX, _
             $CFG_DEFAULT_RESTOREONEXIT = 1, $CFG_DEFAULT_DEBUG = 1, $CFG_DEFAULT_LOGFILE, _
@@ -756,7 +756,7 @@ Func _Settings_SaveAndApply()
     $oGeneral.Item("MasterCount") = Int(GUICtrlRead($g_idSetMasterCount))
     $oGeneral.Item("DropPreview") = (BitAND(GUICtrlRead($g_idSetDropPreview), $GUI_CHECKED) ? 1 : 0)
     $oGeneral.Item("ShowLayoutHint") = (BitAND(GUICtrlRead($g_idSetShowLayoutHint), $GUI_CHECKED) ? 1 : 0)
-    $oGeneral.Item("DropAddModifier") = GUICtrlRead($g_idSetDropAddModifier)
+    $oGeneral.Item("DropAddModifier") = _Config_DropModifierFromLabel(GUICtrlRead($g_idSetDropAddModifier))
 
     If Not _Config_Save($oGeneral, $aHotkeys, $g_aSetRules, $g_iSetRuleCount) Then
         _Settings_SetStatus("Could not write " & $g_sConfigFile & " (file read-only?).", $SET_ERROR_COLOR)

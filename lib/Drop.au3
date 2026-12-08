@@ -68,7 +68,7 @@ EndFunc   ;==>_Drop_Decide
 
 ; -----------------------------------------------------------------------------
 ; Virtual-key code for a DropAddModifier name (case and surrounding spaces
-; ignored), 0 for "none". Unknown names return 0 with @error = 1.
+; ignored), 0 for "off". Unknown names return 0 with @error = 1.
 ; Pure function.
 ; -----------------------------------------------------------------------------
 Func _Drop_ModifierVk($sName)
@@ -79,7 +79,7 @@ Func _Drop_ModifierVk($sName)
             Return 0x10 ; VK_SHIFT
         Case $CFG_DROPMOD_ALT
             Return 0x12 ; VK_MENU
-        Case $CFG_DROPMOD_NONE
+        Case $CFG_DROPMOD_OFF
             Return 0
     EndSwitch
     Return SetError(1, 0, 0)

@@ -23,7 +23,7 @@ Opt("GUIOnEventMode", 1)   ; settings window runs in event mode (non-modal)
 
 ; Declared before the includes, as the settings window shows the version.
 Global Const $APP_NAME = "TilingWM"
-Global Const $APP_VERSION = "0.19.0"
+Global Const $APP_VERSION = "0.19.1"
 
 #include <Misc.au3>
 #include "lib\Log.au3"

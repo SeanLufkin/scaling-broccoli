@@ -204,8 +204,9 @@ one splitting the previous one).
   layout, instead of swapping places. The preview then highlights the whole
   monitor. In the manual layout, over the preselected window, it still goes
   into the preselected half. On the window's own monitor the key changes
-  nothing. Choose another key (`Shift`, `Alt`) or switch it off in the
-  settings window (*Layout* tab) or with `DropAddModifier`.
+  nothing. Choose another key (`Shift`, `Alt`) or *Off (always swap)* in the
+  settings window (*Layout* tab), or set `DropAddModifier` (`ctrl`, `shift`,
+  `alt`, `off`).
 - While a window is being dragged, the layout never moves it.
 - **Resizing** a tiled window with the mouse changes the split in the
   adjustable layouts (see "Layouts"); in the others it snaps back.
@@ -421,7 +422,7 @@ MasterRatio=50        ; default main area share in % (adjustable layouts)
 MasterCount=1         ; default number of windows in the main area
 DropPreview=1         ; 1 = highlight the drop target while dragging a window
 ShowLayoutHint=1      ; 1 = show the new layout / split briefly on screen
-DropAddModifier=ctrl  ; key to add a window to another monitor instead of swapping: ctrl, shift, alt, none
+DropAddModifier=ctrl  ; key to add a window to another monitor instead of swapping: ctrl, shift, alt, off
 ```
 
 (Inline comments are shown here for documentation only. In the real INI file,
