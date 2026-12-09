@@ -877,7 +877,7 @@ Func _Test_HotkeyDuplicates()
     _AssertDuplicates("^!f|^!+f", "-1,-1")                 ; Shift makes a difference
     _AssertDuplicates("|", "-1,-1")                        ; disabled hotkeys never conflict
     _AssertDuplicates("^!f|^!l|!^f|^!L|^!f", "-1,-1,0,1,0") ; later duplicates point to the first
-    _AssertDuplicates("^!{NOSUCHKEY}|^!{NOSUCHKEY}", "-1,1") ; unreadable: compared as written
+    _AssertDuplicates("^!{NOSUCHKEY}|^!{NOSUCHKEY}", "-1,0") ; unreadable: compared as written
     ; Every default hotkey may be registered.
     Local $aFirst = _Hotkey_FindDuplicates($CFG_HOTKEY_DEFAULTS), $sGot = ""
     For $i = 0 To UBound($aFirst) - 1
