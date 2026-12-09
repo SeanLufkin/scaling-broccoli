@@ -220,3 +220,20 @@ EndFunc   ;==>_Hotkey_DuplicatesText
 Func _Hotkey_MaxInt($iA, $iB)
     Return ($iA > $iB ? $iA : $iB)
 EndFunc   ;==>_Hotkey_MaxInt
+
+; -----------------------------------------------------------------------------
+; Search on the Hotkeys tab of the settings window (issue #23): True if every
+; word of $sSearch occurs (case-insensitive, anywhere) in the readable action
+; name $sName, the INI action name $sAction or the readable key combination
+; of $sHotkey. An empty search matches every row.
+; -----------------------------------------------------------------------------
+Func _Hotkey_MatchesSearch($sSearch, $sAction, $sName, $sHotkey)
+    $sSearch = StringStripWS($sSearch, 7)
+    If $sSearch = "" Then Return True
+    Local $sHaystack = $sName & @LF & $sAction & @LF & _Hotkey_ToText($sHotkey)
+    Local $aWords = StringSplit($sSearch, " ", 2)
+    For $sWord In $aWords
+        If Not StringInStr($sHaystack, $sWord) Then Return False
+    Next
+    Return True
+EndFunc   ;==>_Hotkey_MatchesSearch

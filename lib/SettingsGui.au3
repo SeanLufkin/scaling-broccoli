@@ -67,6 +67,15 @@ Global $g_hHotkeyConflictGui = 0, $g_idHotkeyConflictText = 0
 ; (click it, then press the keys), a "Clear" button and the value in
 ; HotKeySet syntax as it will be saved.
 Global $g_aSetHotkeyButtons[1], $g_aSetHotkeyClear[1], $g_aSetHotkeyValues[1]
+Global $g_aSetHotkeyLabels[1]         ; action name label of each row
+; Search field above the rows (issue #23): only the matching rows are shown.
+; The field is polled by _Settings_Tick; rows are hidden and moved up, the
+; values of hidden rows are kept.
+Global Const $SET_HOTKEY_ROWS_Y = 96  ; y of the first row (96 DPI)
+Global Const $SET_HOTKEY_ROW_STEP = 21
+Global $g_idSetHotkeySearch = 0, $g_idSetHotkeyNoMatch = 0
+Global $g_sSetHotkeySearch = ""       ; search text the rows are filtered by
+Global $g_idSetFindAccel = 0          ; dummy control for Ctrl+F
 ; Recording a combination (issue #3): while a row records, a low-level
 ; keyboard hook swallows ALL key presses (so neither TilingWM's own hotkeys
 ; nor Windows shortcuts such as the start menu react) and only remembers the
@@ -143,8 +152,15 @@ Func _Settings_Open($iTab = -1)
     Local $idCancel = GUICtrlCreateButton("Cancel", __Settings_Px(414), __Settings_Px(670), __Settings_Px(78), __Settings_Px(28))
     GUICtrlSetOnEvent($idCancel, "_Settings_OnCancel")
 
+    ; Ctrl+F jumps to the search field of the Hotkeys tab (issue #23).
+    $g_idSetFindAccel = GUICtrlCreateDummy()
+    GUICtrlSetOnEvent($g_idSetFindAccel, "_Settings_OnFind")
+    Local $aAccel[1][2] = [["^f", $g_idSetFindAccel]]
+    GUISetAccelerators($aAccel, $g_hSettingsGui)
+
     _W32_RestoreThreadDpiAwareness($hDpiPrev) ; all windows and controls exist now
 
+    $g_sSetHotkeySearch = ""
     _Settings_LoadCurrentValues()
     _Settings_SelectTab($iTab)
     GUISetState(@SW_SHOW, $g_hSettingsGui)
@@ -164,6 +180,7 @@ EndFunc   ;==>_Settings_SelectTab
 ; duplicate hotkeys, issue #22) and says what to do there.
 Func _Settings_OpenHotkeysTab()
     _Settings_Open($SET_HOTKEYS_TAB_INDEX)
+    _Settings_ClearHotkeySearch() ; all rows visible (issue #23)
     If $g_sHotkeyConflicts <> "" Then _Settings_SetStatus("Some key combinations are assigned to more than one action. " & _
             "Choose another one for one of them, then click Save.", $SET_ERROR_COLOR)
 EndFunc   ;==>_Settings_OpenHotkeysTab
@@ -173,6 +190,8 @@ Func _Settings_Close()
     If $g_hSettingsGui = 0 Then Return
     GUIDelete($g_hSettingsGui) ; also destroys all controls
     $g_hSettingsGui = 0
+    $g_idSetHotkeySearch = 0
+    $g_sSetHotkeySearch = ""
     $g_iSetRuleCount = 0
     ; Forget the control IDs, they are invalid now and may be reused.
     ReDim $g_aSetRuleItems[1]
@@ -290,23 +309,95 @@ EndFunc   ;==>_Settings_CreateNumber
 
 Func _Settings_CreateHotkeysTab()
     $g_aSetTabItems[2] = GUICtrlCreateTabItem("Hotkeys")
+    ; Search (issue #23); created first, so Tab moves on to the first visible row.
+    GUICtrlCreateLabel("Search:", __Settings_Px(24), __Settings_Px(44), __Settings_Px(50), __Settings_Px(20))
+    $g_idSetHotkeySearch = GUICtrlCreateInput("", __Settings_Px(76), __Settings_Px(40), __Settings_Px(398), __Settings_Px(22))
+    GUICtrlSetTip($g_idSetHotkeySearch, "Shows only the actions whose name or key combination contains all words, " & _
+            "e.g. ""float"" or ""ctrl+alt+f"". Ctrl+F jumps here, Esc clears the field.")
+    _Settings_SetCueBanner($g_idSetHotkeySearch, "Search actions or keys (Ctrl+F)")
     GUICtrlCreateLabel("Click a field and press the new key combination (Esc cancels, Backspace or " & _
-            """Clear"" disables the hotkey).", __Settings_Px(24), __Settings_Px(44), __Settings_Px(450), __Settings_Px(36))
+            """Clear"" disables the hotkey).", __Settings_Px(24), __Settings_Px(66), __Settings_Px(450), __Settings_Px(28))
     Local $iHotkeyCount = UBound($g_aHotkeys)
     ReDim $g_aSetHotkeyButtons[$iHotkeyCount]
     ReDim $g_aSetHotkeyClear[$iHotkeyCount]
     ReDim $g_aSetHotkeyValues[$iHotkeyCount]
-    Local $iY
-    For $i = 0 To UBound($g_aHotkeys) - 1
-        $iY = __Settings_Px(84 + $i * 22)
-        GUICtrlCreateLabel($g_aHotkeys[$i][2] & ":", __Settings_Px(24), $iY + __Settings_Px(3), __Settings_Px(220), __Settings_Px(18))
-        $g_aSetHotkeyButtons[$i] = GUICtrlCreateButton("", __Settings_Px(250), $iY, __Settings_Px(166), __Settings_Px(21))
+    ReDim $g_aSetHotkeyLabels[$iHotkeyCount]
+    For $i = 0 To $iHotkeyCount - 1
+        $g_aSetHotkeyLabels[$i] = GUICtrlCreateLabel($g_aHotkeys[$i][2] & ":", 0, 0, 1, 1)
+        $g_aSetHotkeyButtons[$i] = GUICtrlCreateButton("", 0, 0, 1, 1)
         GUICtrlSetOnEvent($g_aSetHotkeyButtons[$i], "_Settings_OnHotkeyClick")
-        $g_aSetHotkeyClear[$i] = GUICtrlCreateButton("Clear", __Settings_Px(420), $iY, __Settings_Px(54), __Settings_Px(21))
+        $g_aSetHotkeyClear[$i] = GUICtrlCreateButton("Clear", 0, 0, 1, 1)
         GUICtrlSetOnEvent($g_aSetHotkeyClear[$i], "_Settings_OnHotkeyClear")
         $g_aSetHotkeyValues[$i] = ""
+        _Settings_PlaceHotkeyRow($i, $i)
     Next
+    $g_idSetHotkeyNoMatch = GUICtrlCreateLabel("", __Settings_Px(24), __Settings_Px($SET_HOTKEY_ROWS_Y + 3), __Settings_Px(450), __Settings_Px(18))
+    GUICtrlSetColor($g_idSetHotkeyNoMatch, $SET_ERROR_COLOR)
 EndFunc   ;==>_Settings_CreateHotkeysTab
+
+; Moves the controls of hotkey row $iRow to visible position $iSlot.
+Func _Settings_PlaceHotkeyRow($iRow, $iSlot)
+    Local $iY = __Settings_Px($SET_HOTKEY_ROWS_Y + $iSlot * $SET_HOTKEY_ROW_STEP)
+    GUICtrlSetPos($g_aSetHotkeyLabels[$iRow], __Settings_Px(24), $iY + __Settings_Px(3), __Settings_Px(220), __Settings_Px(18))
+    GUICtrlSetPos($g_aSetHotkeyButtons[$iRow], __Settings_Px(250), $iY, __Settings_Px(166), __Settings_Px(20))
+    GUICtrlSetPos($g_aSetHotkeyClear[$iRow], __Settings_Px(420), $iY, __Settings_Px(54), __Settings_Px(20))
+EndFunc   ;==>_Settings_PlaceHotkeyRow
+
+; Shows only the rows matching $g_sSetHotkeySearch, without gaps (issue #23).
+; Only hides and moves controls; the values of hidden rows are kept.
+Func _Settings_ApplyHotkeyFilter()
+    If $g_hSettingsGui = 0 Then Return
+    Local $bOnTab = (GUICtrlRead($g_idSetTab) = $SET_HOTKEYS_TAB_INDEX)
+    Local $iSlot = 0, $iState
+    For $i = 0 To UBound($g_aHotkeys) - 1
+        If _Hotkey_MatchesSearch($g_sSetHotkeySearch, $g_aHotkeys[$i][0], $g_aHotkeys[$i][2], $g_aSetHotkeyValues[$i]) Then
+            _Settings_PlaceHotkeyRow($i, $iSlot)
+            $iSlot += 1
+            $iState = ($bOnTab ? $GUI_SHOW : $GUI_HIDE)
+        Else
+            $iState = $GUI_HIDE
+        EndIf
+        GUICtrlSetState($g_aSetHotkeyLabels[$i], $iState)
+        GUICtrlSetState($g_aSetHotkeyButtons[$i], $iState)
+        GUICtrlSetState($g_aSetHotkeyClear[$i], $iState)
+    Next
+    If $iSlot = 0 Then
+        GUICtrlSetData($g_idSetHotkeyNoMatch, "No hotkey matches """ & StringStripWS($g_sSetHotkeySearch, 7) & """.")
+    Else
+        GUICtrlSetData($g_idSetHotkeyNoMatch, "")
+    EndIf
+EndFunc   ;==>_Settings_ApplyHotkeyFilter
+
+; Called by _Settings_Tick: filters the rows when the search text changed.
+Func _Settings_CheckHotkeySearch()
+    If $g_hSettingsGui = 0 Or $g_idSetHotkeySearch = 0 Then Return
+    Local $sSearch = GUICtrlRead($g_idSetHotkeySearch)
+    If $sSearch == $g_sSetHotkeySearch Then Return
+    $g_sSetHotkeySearch = $sSearch
+    _Settings_StopRecording()
+    _Settings_ApplyHotkeyFilter()
+EndFunc   ;==>_Settings_CheckHotkeySearch
+
+; Empties the search field and shows all rows.
+Func _Settings_ClearHotkeySearch()
+    If $g_hSettingsGui = 0 Then Return
+    GUICtrlSetData($g_idSetHotkeySearch, "")
+    $g_sSetHotkeySearch = ""
+    _Settings_ApplyHotkeyFilter()
+EndFunc   ;==>_Settings_ClearHotkeySearch
+
+; Ctrl+F: Hotkeys tab, focus and select the search text.
+Func _Settings_OnFind()
+    _Settings_StopRecording()
+    _Settings_SelectTab($SET_HOTKEYS_TAB_INDEX)
+    GUICtrlSetState($g_idSetHotkeySearch, $GUI_FOCUS)
+    GUICtrlSendMsg($g_idSetHotkeySearch, 0x00B1, 0, -1) ; EM_SETSEL: select all
+EndFunc   ;==>_Settings_OnFind
+
+; Grey hint text shown in an empty input field (EM_SETCUEBANNER).
+Func _Settings_SetCueBanner($idInput, $sText)
+    DllCall("user32.dll", "lresult", "SendMessageW", "hwnd", GUICtrlGetHandle($idInput), "uint", 0x1501, "wparam", 1, "wstr", $sText)
+EndFunc   ;==>_Settings_SetCueBanner
 
 Func _Settings_CreateRulesTab()
     $g_aSetTabItems[3] = GUICtrlCreateTabItem("Rules")
@@ -601,9 +692,11 @@ Func _Settings_OnWindowRefresh()
     _Settings_SetStatus($g_aSetWindows[0][0] & " open window(s) found.", $SET_INFO_COLOR)
 EndFunc   ;==>_Settings_OnWindowRefresh
 
-; Reads the open windows again whenever the Rules tab is shown.
+; Reads the open windows again whenever the Rules tab is shown. The hotkey
+; filter is applied again, as switching tabs shows all controls of a tab.
 Func _Settings_OnTabChange()
     If GUICtrlRead($g_idSetTab) = $SET_RULES_TAB_INDEX Then _Settings_RefreshWindowList()
+    _Settings_ApplyHotkeyFilter()
 EndFunc   ;==>_Settings_OnTabChange
 
 Func _Settings_OnRuleUpdate()
@@ -708,9 +801,22 @@ Func _Settings_OnOpenIni()
     _Settings_SetStatus("Changes made in the text editor are applied with 'Reload settings' in the tray menu.", $SET_INFO_COLOR)
 EndFunc   ;==>_Settings_OnOpenIni
 
+; Cancel button, close button and Esc. Esc in a non-empty search field of
+; the Hotkeys tab only clears the search (issue #23).
 Func _Settings_OnCancel()
+    If @GUI_CtrlId = $GUI_EVENT_CLOSE And _IsPressed("1B") And $g_sSetHotkeySearch <> "" And _
+            _Settings_HasFocus($g_idSetHotkeySearch) Then
+        _Settings_ClearHotkeySearch()
+        Return
+    EndIf
     _Settings_Close()
 EndFunc   ;==>_Settings_OnCancel
+
+Func _Settings_HasFocus($idControl)
+    Local $aFocus = DllCall("user32.dll", "hwnd", "GetFocus")
+    If @error Then Return False
+    Return $aFocus[0] = GUICtrlGetHandle($idControl)
+EndFunc   ;==>_Settings_HasFocus
 
 Func _Settings_OnSave()
     If _Settings_SaveAndApply() Then _Settings_Close()
@@ -915,6 +1021,7 @@ EndFunc   ;==>__Settings_OnKeyboard
 ; the keyboard can never stay blocked).
 ; -----------------------------------------------------------------------------
 Func _Settings_Tick()
+    _Settings_CheckHotkeySearch() ; search on the Hotkeys tab (issue #23)
     If $g_iSetRecordRow < 0 Then Return
     Local $iRow = $g_iSetRecordRow
     If $g_iSetRecordVk = 0 Then

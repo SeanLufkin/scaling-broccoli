@@ -337,7 +337,12 @@ at the bottom. It has four tabs:
 - **Layout** – layout at startup, main area share, windows in the main area
   and the drop preview while dragging
 - **Hotkeys** – the key combination of every action, shown readably
-  (`Ctrl+Alt+Left`) and changed by pressing the new combination
+  (`Ctrl+Alt+Left`) and changed by pressing the new combination. The
+  **search field** at the top shows only the actions whose name, INI name or
+  key combination contains all typed words (e.g. `float`, `manual split` or
+  `ctrl+alt+f`). `Ctrl+F` jumps to the search field from every tab, `Esc`
+  clears it, `Tab` moves on to the first result. The search only hides rows:
+  *Save*, *Apply* and *Defaults* still apply to all hotkeys.
 - **Rules** – add, change, remove and reorder rules (first match wins).
   Below the rules, the list of **open windows** shows title, process and
   class of every window a rule can apply to. Select a window (e.g. Firefox)

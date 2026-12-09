@@ -46,6 +46,7 @@ _Test_Fullscreen()
 _Test_Manual()
 _Test_HotkeyText()
 _Test_HotkeyDuplicates()
+_Test_HotkeySearch()
 _Test_Autostart()
 _Test_Drop()
 _Test_Osd()
@@ -893,6 +894,33 @@ Func _Test_HotkeyDuplicates()
             "Ctrl+Alt+F is assigned to ""Name 0"" and ""Name 2"". Only ""Name 0"" works." & @CRLF & @CRLF & _
             "Ctrl+Alt+L is assigned to ""Name 1"" and ""Name 3"". Only ""Name 1"" works.")
 EndFunc   ;==>_Test_HotkeyDuplicates
+
+; Search on the Hotkeys tab of the settings window (issue #23).
+Func _AssertSearch($sSearch, $sAction, $sName, $sHotkey, $bExpected)
+    Local $bGot = _Hotkey_MatchesSearch($sSearch, $sAction, $sName, $sHotkey)
+    _Assert($bGot = $bExpected, "hotkey search [" & $sSearch & "] in " & $sAction & " / " & $sName & " / " & $sHotkey & _
+            " -> " & $bExpected & " (got " & $bGot & ")")
+EndFunc   ;==>_AssertSearch
+
+Func _Test_HotkeySearch()
+    _AssertSearch("", "ToggleFloat", "Toggle floating", "^!f", True)            ; empty: everything
+    _AssertSearch("   ", "ToggleFloat", "Toggle floating", "^!f", True)         ; only spaces: everything
+    _AssertSearch("float", "ToggleFloat", "Toggle floating", "^!f", True)       ; readable name
+    _AssertSearch("FLOAT", "ToggleFloat", "Toggle floating", "^!f", True)       ; case ignored
+    _AssertSearch("togglefloat", "ToggleFloat", "Toggle floating", "^!f", True) ; INI name
+    _AssertSearch("ctrl+alt+f", "ToggleFloat", "Toggle floating", "!^f", True)  ; readable key, any spelling
+    _AssertSearch("float", "NextLayout", "Next layout", "^!l", False)
+    _AssertSearch("manual split", "ToggleSplit", "Manual: toggle split direction", "^!t", True) ; all words
+    _AssertSearch("split manual", "ToggleSplit", "Manual: toggle split direction", "^!t", True) ; any order
+    _AssertSearch("manual  split", "ToggleSplit", "Manual: toggle split direction", "^!t", True) ; double space
+    _AssertSearch("manual split", "PreselectRight", "Manual: next window to the right", "^!h", False) ; one word missing
+    _AssertSearch("xyz", "ToggleFloat", "Toggle floating", "^!f", False)
+    _AssertSearch("ctrl", "ToggleFloat", "Toggle floating", "", False)          ; disabled: no key text
+    ; Every default row is found by its INI name.
+    For $i = 0 To UBound($CFG_HOTKEY_DEFAULTS) - 1
+        _AssertSearch($CFG_HOTKEY_DEFAULTS[$i][0], $CFG_HOTKEY_DEFAULTS[$i][0], $CFG_HOTKEY_DEFAULTS[$i][2], $CFG_HOTKEY_DEFAULTS[$i][1], True)
+    Next
+EndFunc   ;==>_Test_HotkeySearch
 
 Func _Test_Autostart()
     Local $a = _Autostart_Command(True, "C:\AutoIt3\AutoIt3_x64.exe", "C:\Tools\TilingWM\TilingWM.exe")
