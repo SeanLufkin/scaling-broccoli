@@ -161,3 +161,62 @@ Func _Hotkey_ReservedWarning($sHotkey)
             " is taken, TilingWM reports it after saving."
     Return ""
 EndFunc   ;==>_Hotkey_ReservedWarning
+
+; -----------------------------------------------------------------------------
+; Finds key combinations that are assigned to more than one action (issue
+; #22). $aHotkeys has the layout of $g_aHotkeys: [n][>=2] with the action in
+; column 0 and the HotKeySet string in column 1. Combinations are compared in
+; readable form (_Hotkey_ToText), like the settings window does, so "^!f",
+; "!^f" and "^!F" are the same.
+; Returns an array [n]: -1 for an entry that may be registered (first use of
+; its combination, or disabled), otherwise the index of the earlier entry
+; that already uses the combination.
+; -----------------------------------------------------------------------------
+Func _Hotkey_FindDuplicates($aHotkeys)
+    Local $iCount = UBound($aHotkeys)
+    Local $aFirst[_Hotkey_MaxInt(1, $iCount)], $aText[_Hotkey_MaxInt(1, $iCount)]
+    For $i = 0 To $iCount - 1
+        $aFirst[$i] = -1
+        $aText[$i] = _Hotkey_ToText($aHotkeys[$i][1])
+        If $aText[$i] = "" Then ContinueLoop
+        For $j = 0 To $i - 1
+            If $aFirst[$j] = -1 And $aText[$j] = $aText[$i] Then
+                $aFirst[$i] = $j
+                ExitLoop
+            EndIf
+        Next
+    Next
+    Return $aFirst
+EndFunc   ;==>_Hotkey_FindDuplicates
+
+; -----------------------------------------------------------------------------
+; Readable description of all duplicate combinations, one paragraph per
+; combination, "" if there are none. $aHotkeys as in _Hotkey_FindDuplicates,
+; with the readable action name in column 2, e.g.:
+;   Ctrl+Alt+F is assigned to "Focus window to the left" and "Toggle
+;   floating". Only "Focus window to the left" works.
+; -----------------------------------------------------------------------------
+Func _Hotkey_DuplicatesText($aHotkeys)
+    Local $aFirst = _Hotkey_FindDuplicates($aHotkeys)
+    Local $sResult = "", $sNames, $iOthers
+    For $i = 0 To UBound($aHotkeys) - 1
+        If $aFirst[$i] <> -1 Or $aHotkeys[$i][1] = "" Then ContinueLoop
+        $sNames = """" & $aHotkeys[$i][2] & """"
+        $iOthers = 0
+        For $j = $i + 1 To UBound($aHotkeys) - 1
+            If $aFirst[$j] <> $i Then ContinueLoop
+            $iOthers += 1
+            ; "A" and "B"; "A", "B" and "C"
+            If $iOthers > 1 Then $sNames = StringReplace($sNames, """ and """, """, """)
+            $sNames &= " and """ & $aHotkeys[$j][2] & """"
+        Next
+        If $iOthers = 0 Then ContinueLoop
+        $sResult &= ($sResult = "" ? "" : @CRLF & @CRLF) & _Hotkey_ToText($aHotkeys[$i][1]) & " is assigned to " & $sNames & _
+                ". Only """ & $aHotkeys[$i][2] & """ works."
+    Next
+    Return $sResult
+EndFunc   ;==>_Hotkey_DuplicatesText
+
+Func _Hotkey_MaxInt($iA, $iB)
+    Return ($iA > $iB ? $iA : $iB)
+EndFunc   ;==>_Hotkey_MaxInt

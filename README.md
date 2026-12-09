@@ -80,6 +80,14 @@ In `TilingWM.ini` the hotkeys are stored in the `[Hotkeys]` section using
 AutoIt `HotKeySet` syntax: `^` = Ctrl, `!` = Alt, `+` = Shift, `#` = Win,
 e.g. `^!{LEFT}` = `Ctrl+Alt+Left`. An empty value disables a hotkey.
 
+If a hand-edited `TilingWM.ini` assigns the same key combination to more
+than one action, TilingWM shows a message at every start and after
+*Reload settings* until it is fixed. Combinations are compared like in the
+settings window, so `^!f`, `!^f` and `^!F` count as the same. Only the first
+action in the order of the `[Hotkeys]` defaults gets the hotkey; the message
+says which one works. Tiling and the other hotkeys keep working while the
+message is open; *OK* opens the settings window on the *Hotkeys* tab.
+
 The focus and move hotkeys find the neighbouring window by the position of
 the tiles on the screen, so they work with every layout. If the active window is not
 tiled (floating, or no managed window is active), the first tile gets the
@@ -104,6 +112,8 @@ Adding Shift (e.g. `Ctrl+Alt+Shift+Q`) avoids the conflict.
 If a key combination is already taken by another program, TilingWM cannot
 register it. It then shows a notification at the tray icon (and writes a
 warning to the log); choose a different combination in the settings window.
+(Combinations assigned to two actions of TilingWM itself are reported by the
+message described above, not by the notification.)
 
 ## Layouts
 
@@ -404,7 +414,8 @@ checkbox simply shows whether the shortcut exists.
 
 All settings of the settings window are stored in `TilingWM.ini` and can also
 be edited with a text editor (use *Reload settings* in the tray menu
-afterwards).
+afterwards). A key combination that is assigned to more than one action is
+reported in a message (see "Default hotkeys").
 
 ```ini
 [General]

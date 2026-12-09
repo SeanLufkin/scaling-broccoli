@@ -7,22 +7,31 @@
 ; enqueues the action name and the active window in the command queue;
 ; the main loop then calls the function "_Cmd_<Action>" via Call(). Adding a
 ; new command therefore means: add a _Cmd_ function and a default hotkey in
-; $g_aHotkeys (Config.au3) - no dispatcher changes.
+; $CFG_HOTKEY_DEFAULTS (Config.au3) - no dispatcher changes. Internal commands
+; (tray menu, settings window) only need the _Cmd_ function.
 ; =============================================================================
 
 Global $g_oHotkeyMap = 0   ; key string -> action name
+Global $g_sHotkeyConflicts = "" ; readable list of duplicate key combinations ("" = none)
 
 ; Commands that still run while the tiling is paused (issue #13); all others
 ; (moving, focusing, layout changes) are ignored then. Retile also resumes.
-Global Const $CMD_ALLOWED_WHILE_PAUSED = "|TogglePause|Retile|DumpState|Quit|OpenSettings|ReloadConfig|EnableAutostart|DisableAutostart|"
+Global Const $CMD_ALLOWED_WHILE_PAUSED = "|TogglePause|Retile|DumpState|Quit|OpenSettings|OpenHotkeySettings|ReloadConfig|EnableAutostart|DisableAutostart|"
 
 ; -----------------------------------------------------------------------------
 ; Registers all configured hotkeys.
+; A key combination that is assigned to more than one action (also when it is
+; written differently, e.g. "^!f" and "!^f", issue #22) is only registered
+; for the first action in the order of $CFG_HOTKEY_DEFAULTS; the conflicts
+; are described in $g_sHotkeyConflicts.
+; Returns a text listing the hotkeys that another program already uses
+; ("" = all OK).
 ; -----------------------------------------------------------------------------
-; Returns a text listing the hotkeys that could not be registered ("" = all OK).
 Func _Commands_RegisterHotkeys()
     $g_oHotkeyMap = ObjCreate("Scripting.Dictionary")
     $g_oHotkeyMap.CompareMode = 1
+    $g_sHotkeyConflicts = _Hotkey_DuplicatesText($g_aHotkeys)
+    Local $aFirst = _Hotkey_FindDuplicates($g_aHotkeys)
     Local $sAction, $sKey, $sFailed = ""
     For $i = 0 To UBound($g_aHotkeys) - 1
         $sAction = $g_aHotkeys[$i][0]
@@ -31,9 +40,9 @@ Func _Commands_RegisterHotkeys()
             _LogInfo("Hotkey for " & $sAction & " is disabled.")
             ContinueLoop
         EndIf
-        If $g_oHotkeyMap.Exists($sKey) Then
-            _LogWarn("Hotkey " & $sKey & " is assigned twice; ignoring it for " & $sAction & ".")
-            $sFailed &= $sKey & " (" & $sAction & "): already used by " & $g_oHotkeyMap.Item($sKey) & @CRLF
+        If $aFirst[$i] <> -1 Then
+            _LogWarn("Hotkey " & $sKey & " (" & _Hotkey_ToText($sKey) & ") for " & $sAction & " is already assigned to " & _
+                    $g_aHotkeys[$aFirst[$i]][0] & "; ignoring it for " & $sAction & ".")
             ContinueLoop
         EndIf
         If HotKeySet($sKey, "_Commands_OnHotkey") Then
@@ -47,14 +56,21 @@ Func _Commands_RegisterHotkeys()
     Return $sFailed
 EndFunc   ;==>_Commands_RegisterHotkeys
 
-; Registers the hotkeys and shows a tray notification for the ones that are
-; already taken (by another program or another action), so the user notices
-; without the log.
+; Registers the hotkeys and tells the user about problems without the log:
+; hotkeys that another program already uses get a tray notification, key
+; combinations assigned to more than one action a message window (issue #22,
+; non-modal, shown on every start and reload while the conflict exists).
+; Must be called from the main loop, after the tray icon exists.
 Func _Commands_RegisterHotkeysAndNotify()
     Local $sFailed = _Commands_RegisterHotkeys()
     If $sFailed <> "" Then
         TrayTip("TilingWM: hotkeys not available", $sFailed & _
                 "Choose other keys in the settings (double click the tray icon).", 10, 2)
+    EndIf
+    If $g_sHotkeyConflicts <> "" Then
+        _Settings_ShowHotkeyConflicts($g_sHotkeyConflicts)
+    Else
+        _Settings_CloseHotkeyConflicts() ; fixed in the meantime
     EndIf
 EndFunc   ;==>_Commands_RegisterHotkeysAndNotify
 
@@ -205,6 +221,13 @@ Func _Cmd_OpenSettings($hWnd)
     #forceref $hWnd
     _Settings_Open()
 EndFunc   ;==>_Cmd_OpenSettings
+
+; Opens the settings window on the Hotkeys tab (OK in the message about
+; duplicate hotkeys, issue #22). Internal command, not a hotkey action.
+Func _Cmd_OpenHotkeySettings($hWnd)
+    #forceref $hWnd
+    _Settings_OpenHotkeysTab()
+EndFunc   ;==>_Cmd_OpenHotkeySettings
 
 ; -----------------------------------------------------------------------------
 ; Re-reads TilingWM.ini and applies it without restart: logging, layout, gaps,

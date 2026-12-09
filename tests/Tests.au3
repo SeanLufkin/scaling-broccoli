@@ -45,6 +45,7 @@ _Test_Monitors()
 _Test_Fullscreen()
 _Test_Manual()
 _Test_HotkeyText()
+_Test_HotkeyDuplicates()
 _Test_Autostart()
 _Test_Drop()
 _Test_Osd()
@@ -840,6 +841,58 @@ Func _Test_HotkeyText()
     Next
     _Assert(_Hotkey_ToText("^!+p") = "Ctrl+Alt+Shift+P", "TogglePause default readable (got " & _Hotkey_ToText("^!+p") & ")")
 EndFunc   ;==>_Test_HotkeyText
+
+; Duplicate key combinations in a hand-edited INI file (issue #22).
+Func _HotkeyTable($sKeys)
+    Local $aKeys = StringSplit($sKeys, "|", 2)
+    Local $a[UBound($aKeys)][3]
+    For $i = 0 To UBound($aKeys) - 1
+        $a[$i][0] = "Action" & $i
+        $a[$i][1] = $aKeys[$i]
+        $a[$i][2] = "Name " & $i
+    Next
+    Return $a
+EndFunc   ;==>_HotkeyTable
+
+Func _AssertDuplicates($sKeys, $sExpected)
+    Local $aFirst = _Hotkey_FindDuplicates(_HotkeyTable($sKeys))
+    Local $sGot = ""
+    For $i = 0 To UBound($aFirst) - 1
+        $sGot &= ($i > 0 ? "," : "") & $aFirst[$i]
+    Next
+    _Assert($sGot = $sExpected, "hotkey duplicates " & $sKeys & " -> " & $sExpected & " (got " & $sGot & ")")
+EndFunc   ;==>_AssertDuplicates
+
+Func _AssertDuplicatesText($sKeys, $sExpected)
+    Local $sGot = _Hotkey_DuplicatesText(_HotkeyTable($sKeys))
+    _Assert($sGot == $sExpected, "hotkey duplicates text " & $sKeys & " -> [" & $sExpected & "] (got [" & $sGot & "])")
+EndFunc   ;==>_AssertDuplicatesText
+
+Func _Test_HotkeyDuplicates()
+    _AssertDuplicates("^!f|^!l", "-1,-1")                  ; no conflict
+    _AssertDuplicates("^!f|!^f", "-1,0")                   ; other modifier order
+    _AssertDuplicates("^!f|^!f", "-1,0")                   ; exactly the same
+    _AssertDuplicates("^!f|^!F", "-1,0")                   ; upper case is the same key
+    _AssertDuplicates("^!{BS}|^!{BACKSPACE}", "-1,0")      ; alias
+    _AssertDuplicates("^!f|^!+f", "-1,-1")                 ; Shift makes a difference
+    _AssertDuplicates("|", "-1,-1")                        ; disabled hotkeys never conflict
+    _AssertDuplicates("^!f|^!l|!^f|^!L|^!f", "-1,-1,0,1,0") ; later duplicates point to the first
+    _AssertDuplicates("^!{NOSUCHKEY}|^!{NOSUCHKEY}", "-1,1") ; unreadable: compared as written
+    ; Every default hotkey may be registered.
+    Local $aFirst = _Hotkey_FindDuplicates($CFG_HOTKEY_DEFAULTS), $sGot = ""
+    For $i = 0 To UBound($aFirst) - 1
+        If $aFirst[$i] <> -1 Then $sGot &= " " & $CFG_HOTKEY_DEFAULTS[$i][0]
+    Next
+    _Assert($sGot = "", "no duplicates in the default hotkeys (got" & $sGot & ")")
+
+    _AssertDuplicatesText("^!f|^!l", "")
+    _AssertDuplicatesText("^!f|!^f", "Ctrl+Alt+F is assigned to ""Name 0"" and ""Name 1"". Only ""Name 0"" works.")
+    _AssertDuplicatesText("|^!f|^!l|^!F|!^f", _
+            "Ctrl+Alt+F is assigned to ""Name 1"", ""Name 3"" and ""Name 4"". Only ""Name 1"" works.")
+    _AssertDuplicatesText("^!f|^!l|!^f|^!L", _
+            "Ctrl+Alt+F is assigned to ""Name 0"" and ""Name 2"". Only ""Name 0"" works." & @CRLF & @CRLF & _
+            "Ctrl+Alt+L is assigned to ""Name 1"" and ""Name 3"". Only ""Name 1"" works.")
+EndFunc   ;==>_Test_HotkeyDuplicates
 
 Func _Test_Autostart()
     Local $a = _Autostart_Command(True, "C:\AutoIt3\AutoIt3_x64.exe", "C:\Tools\TilingWM\TilingWM.exe")

@@ -17,7 +17,8 @@
 ; via _Config_Save() and pushes the "ReloadConfig" command; the main loop then
 ; reloads and applies the configuration.
 ;
-; Opened by double clicking the tray icon or via the tray menu.
+; Opened by double clicking the tray icon or via the tray menu, or on the
+; Hotkeys tab by OK in the message about duplicate hotkeys (issue #22).
 ; =============================================================================
 
 #include <GUIConstantsEx.au3>
@@ -59,6 +60,8 @@ Global $g_idSetAutostart = 0, $g_idSetAutostartNote = 0, $g_bSetAutostartTouched
 
 ; First-start question about autostart (non-modal, issue #11)
 Global $g_hAskAutostartGui = 0
+; Message about key combinations assigned to more than one action (non-modal, issue #22)
+Global $g_hHotkeyConflictGui = 0, $g_idHotkeyConflictText = 0
 
 ; Hotkeys tab: per entry of $g_aHotkeys a button that shows the combination
 ; (click it, then press the keys), a "Clear" button and the value in
@@ -88,15 +91,19 @@ $g_aSetWindows[0][0] = 0
 Global $g_aSetWindowItems[1]         ; list view item control IDs
 Global $g_idSetWindowList = 0
 Global $g_idSetTab = 0
-Global Const $SET_RULES_TAB_INDEX = 3  ; General, Layout, Hotkeys, Rules
+Global $g_aSetTabItems[4]               ; tab item control IDs, in this order:
+Global Const $SET_HOTKEYS_TAB_INDEX = 2 ; General, Layout, Hotkeys, Rules
+Global Const $SET_RULES_TAB_INDEX = 3
 
 ; =============================================================================
 ; Opening / closing
 ; =============================================================================
 
 ; Opens the settings window, or brings it to the front if it is already open.
-Func _Settings_Open()
+; $iTab (e.g. $SET_HOTKEYS_TAB_INDEX) selects a tab, -1 keeps the current one.
+Func _Settings_Open($iTab = -1)
     If $g_hSettingsGui <> 0 Then
+        _Settings_SelectTab($iTab)
         WinActivate($g_hSettingsGui)
         Return
     EndIf
@@ -139,9 +146,27 @@ Func _Settings_Open()
     _W32_RestoreThreadDpiAwareness($hDpiPrev) ; all windows and controls exist now
 
     _Settings_LoadCurrentValues()
+    _Settings_SelectTab($iTab)
     GUISetState(@SW_SHOW, $g_hSettingsGui)
     _LogDebug("Settings window opened.")
 EndFunc   ;==>_Settings_Open
+
+; Shows a tab of the open settings window (-1 = do nothing).
+Func _Settings_SelectTab($iTab)
+    If $g_hSettingsGui = 0 Or $iTab < 0 Or $iTab >= UBound($g_aSetTabItems) Then Return
+    If GUICtrlRead($g_idSetTab) = $iTab Then Return
+    _Settings_StopRecording()
+    GUICtrlSetState($g_aSetTabItems[$iTab], $GUI_SHOW)
+    _Settings_OnTabChange() ; not sent when the tab is changed by code
+EndFunc   ;==>_Settings_SelectTab
+
+; Opens the settings window on the Hotkeys tab (OK in the message about
+; duplicate hotkeys, issue #22) and says what to do there.
+Func _Settings_OpenHotkeysTab()
+    _Settings_Open($SET_HOTKEYS_TAB_INDEX)
+    If $g_sHotkeyConflicts <> "" Then _Settings_SetStatus("Some key combinations are assigned to more than one action. " & _
+            "Choose another one for one of them, then click Save.", $SET_ERROR_COLOR)
+EndFunc   ;==>_Settings_OpenHotkeysTab
 
 Func _Settings_Close()
     _Settings_StopRecording()
@@ -163,7 +188,7 @@ EndFunc   ;==>_Settings_Close
 ; =============================================================================
 
 Func _Settings_CreateGeneralTab()
-    GUICtrlCreateTabItem("General")
+    $g_aSetTabItems[0] = GUICtrlCreateTabItem("General")
     Local $iLabelX = __Settings_Px(24), $iFieldX = __Settings_Px(220)
 
     $g_idSetGap = _Settings_CreateNumber("Gap between windows (px):", __Settings_Px(48), $CFG_MIN_GAP, $CFG_MAX_GAP)
@@ -208,7 +233,7 @@ EndFunc   ;==>_Settings_CreateGeneralTab
 
 ; Layout tab (issue #4): layout at startup and the default split parameters.
 Func _Settings_CreateLayoutTab()
-    GUICtrlCreateTabItem("Layout")
+    $g_aSetTabItems[1] = GUICtrlCreateTabItem("Layout")
     Local $iLabelX = __Settings_Px(24), $iFieldX = __Settings_Px(220)
 
     GUICtrlCreateLabel("Layout at startup:", $iLabelX, __Settings_Px(52), __Settings_Px(190), __Settings_Px(20))
@@ -264,7 +289,7 @@ Func _Settings_CreateNumber($sLabel, $iY, $iMin, $iMax)
 EndFunc   ;==>_Settings_CreateNumber
 
 Func _Settings_CreateHotkeysTab()
-    GUICtrlCreateTabItem("Hotkeys")
+    $g_aSetTabItems[2] = GUICtrlCreateTabItem("Hotkeys")
     GUICtrlCreateLabel("Click a field and press the new key combination (Esc cancels, Backspace or " & _
             """Clear"" disables the hotkey).", __Settings_Px(24), __Settings_Px(44), __Settings_Px(450), __Settings_Px(36))
     Local $iHotkeyCount = UBound($g_aHotkeys)
@@ -284,7 +309,7 @@ Func _Settings_CreateHotkeysTab()
 EndFunc   ;==>_Settings_CreateHotkeysTab
 
 Func _Settings_CreateRulesTab()
-    GUICtrlCreateTabItem("Rules")
+    $g_aSetTabItems[3] = GUICtrlCreateTabItem("Rules")
     GUICtrlCreateLabel("Rules are checked from top to bottom, the first match wins. " & _
             "Wildcards * and ? are allowed, case is ignored. Changes apply to open windows too.", _
             __Settings_Px(24), __Settings_Px(40), __Settings_Px(450), __Settings_Px(32))
@@ -717,21 +742,18 @@ Func _Settings_SaveAndApply()
     If @error Then $sError &= "Log file must be a file name ending in .log or .txt (no folder), e.g. TilingWM.log, or empty. "
 
     ; Hotkeys: no key combination may be used twice (compared in readable
-    ; form, so "^!x" and "!^x" count as the same).
+    ; form, so "^!x" and "!^x" count as the same; the same rule as the check
+    ; at startup, issue #22).
     _Settings_StopRecording()
-    Local $iHotkeyCount = UBound($g_aHotkeys), $sText
-    Local $aHotkeys[$iHotkeyCount][2], $oSeen = ObjCreate("Scripting.Dictionary")
-    $oSeen.CompareMode = 1
-    For $i = 0 To UBound($g_aHotkeys) - 1
+    Local $iHotkeyCount = UBound($g_aHotkeys)
+    Local $aHotkeys[$iHotkeyCount][2]
+    For $i = 0 To $iHotkeyCount - 1
         $aHotkeys[$i][0] = $g_aHotkeys[$i][0]
         $aHotkeys[$i][1] = $g_aSetHotkeyValues[$i]
-        If $aHotkeys[$i][1] = "" Then ContinueLoop
-        $sText = _Hotkey_ToText($aHotkeys[$i][1])
-        If $oSeen.Exists($sText) Then
-            $sError &= "Hotkey " & $sText & " is used twice. "
-        Else
-            $oSeen.Item($sText) = True
-        EndIf
+    Next
+    Local $aFirst = _Hotkey_FindDuplicates($aHotkeys)
+    For $i = 0 To $iHotkeyCount - 1
+        If $aFirst[$i] <> -1 Then $sError &= "Hotkey " & _Hotkey_ToText($aHotkeys[$i][1]) & " is used twice. "
     Next
 
     If $sError <> "" Then
@@ -992,6 +1014,54 @@ Func _Settings_CloseAskAutostart()
     GUIDelete($g_hAskAutostartGui)
     $g_hAskAutostartGui = 0
 EndFunc   ;==>_Settings_CloseAskAutostart
+
+; =============================================================================
+; Message about duplicate hotkeys (issue #22)
+; =============================================================================
+
+; Shows the key combinations of a hand-edited TilingWM.ini that are assigned
+; to more than one action ($sText from _Hotkey_DuplicatesText). Non-modal, so
+; tiling and the other hotkeys keep working; if it is already open (e.g.
+; after a reload), only its text is updated. OK only pushes a command.
+Func _Settings_ShowHotkeyConflicts($sText)
+    _LogWarn("Duplicate hotkeys: " & StringReplace($sText, @CRLF & @CRLF, " "))
+    If $g_hHotkeyConflictGui <> 0 Then
+        GUICtrlSetData($g_idHotkeyConflictText, $sText)
+        Return
+    EndIf
+    Local $hDpiPrev = __Settings_BeginDpiUnaware()
+    $g_hHotkeyConflictGui = GUICreate("TilingWM: duplicate hotkeys", __Settings_Px(460), __Settings_Px(270), -1, -1, -1, 0x00000008) ; WS_EX_TOPMOST
+    GUISetOnEvent($GUI_EVENT_CLOSE, "_Settings_OnHotkeyConflictClose", $g_hHotkeyConflictGui)
+    GUICtrlCreateLabel("Some key combinations in TilingWM.ini are assigned to more than one action:", _
+            __Settings_Px(16), __Settings_Px(14), __Settings_Px(428), __Settings_Px(20))
+    ; Read-only edit box: scrolls if there are many conflicts.
+    $g_idHotkeyConflictText = GUICtrlCreateEdit($sText, __Settings_Px(16), __Settings_Px(38), __Settings_Px(428), __Settings_Px(150), _
+            BitOR(0x0004, 0x0040, 0x0800, $SET_WS_VSCROLL)) ; ES_MULTILINE, ES_AUTOVSCROLL, ES_READONLY
+    GUICtrlCreateLabel("Click OK to choose other keys in the settings window.", _
+            __Settings_Px(16), __Settings_Px(198), __Settings_Px(428), __Settings_Px(20))
+    Local $idOk = GUICtrlCreateButton("OK", __Settings_Px(356), __Settings_Px(228), __Settings_Px(88), __Settings_Px(28))
+    GUICtrlSetOnEvent($idOk, "_Settings_OnHotkeyConflictOk")
+    GUICtrlSetState($idOk, $GUI_DEFBUTTON)
+    _W32_RestoreThreadDpiAwareness($hDpiPrev)
+    GUISetState(@SW_SHOW, $g_hHotkeyConflictGui)
+    GUICtrlSetState($idOk, $GUI_FOCUS) ; not the text, so Enter clicks OK
+EndFunc   ;==>_Settings_ShowHotkeyConflicts
+
+Func _Settings_OnHotkeyConflictOk()
+    _Settings_CloseHotkeyConflicts()
+    _Queue_PushCommand(0, "OpenHotkeySettings") ; done by the main loop
+EndFunc   ;==>_Settings_OnHotkeyConflictOk
+
+Func _Settings_OnHotkeyConflictClose()
+    _Settings_CloseHotkeyConflicts()
+EndFunc   ;==>_Settings_OnHotkeyConflictClose
+
+Func _Settings_CloseHotkeyConflicts()
+    If $g_hHotkeyConflictGui = 0 Then Return
+    GUIDelete($g_hHotkeyConflictGui)
+    $g_hHotkeyConflictGui = 0
+    $g_idHotkeyConflictText = 0
+EndFunc   ;==>_Settings_CloseHotkeyConflicts
 
 ; =============================================================================
 ; Helpers
