@@ -140,6 +140,15 @@ Func _Cmd_ToggleFloat($hWnd)
     _Core_ToggleFloat($hWnd)
 EndFunc   ;==>_Cmd_ToggleFloat
 
+; Scratchpad (issue #24)
+Func _Cmd_MoveToScratchpad($hWnd)
+    _Core_MoveToScratchpad($hWnd)
+EndFunc   ;==>_Cmd_MoveToScratchpad
+
+Func _Cmd_ToggleScratchpad($hWnd)
+    _Core_ToggleScratchpad($hWnd)
+EndFunc   ;==>_Cmd_ToggleScratchpad
+
 Func _Cmd_NextLayout($hWnd)
     _Core_NextLayout()
     _Core_ShowLayoutHint($hWnd)

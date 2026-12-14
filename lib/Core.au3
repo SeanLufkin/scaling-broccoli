@@ -18,6 +18,12 @@ Global $g_iLayoutIndex = 0       ; index into the layout registry
 ; _Core_SetPaused(); not saved, TilingWM always starts unpaused.
 Global $g_bPaused = False
 
+; Scratchpad (issue #24). The windows themselves are marked in the model
+; (State "scratchpad", see WindowModel.au3).
+Global $g_iScratchSeq = 0          ; number given to the last window moved to the scratchpad
+Global $g_iScratchLastSeq = 0      ; number of the window shown last (cycling)
+Global $g_sScratchActivateKey = "" ; window to activate as soon as it is visible
+
 ; Layout parameters (master ratio, master count, Fibonacci splits; see
 ; Layouts.au3), one set per monitor and layout, so every monitor and every
 ; layout keeps its own split while TilingWM runs. Sets are created from the
@@ -335,6 +341,8 @@ Func _Core_SetPaused($bPaused)
         EndIf
         $g_hBorderWnd = 0
         _Core_UpdateBorderOverlay()
+        ; Hidden scratchpad windows could not be reached while paused.
+        _Core_ShowAllScratchpad()
         _LogInfo("Tiling paused: windows are left alone until it is resumed.")
     Else
         $g_bPaused = False
@@ -461,6 +469,11 @@ Func _Core_HandleEvent($iType, $hWnd)
             ; (The hook only forwards windows that were in the model.)
             _LogDebug("Visibility changed: " & String($hWnd) & " visible=" & _W32_IsWindowVisible($hWnd))
             _Core_RequestLayout()
+            ; A scratchpad window that was shown asynchronously is visible now.
+            If $g_sScratchActivateKey <> "" And _Model_Key($hWnd) = $g_sScratchActivateKey And _W32_IsWindowVisible($hWnd) Then
+                $g_sScratchActivateKey = ""
+                WinActivate($hWnd)
+            EndIf
 
         Case $EVT_WORKAREA_CHANGED
             ; Monitor connected, disconnected or rearranged, resolution,
@@ -1713,13 +1726,164 @@ Func _Core_ToggleFloat($hWnd)
             _LogInfo("Window cannot be tiled: " & _Filter_Check($hWnd))
             Return
         EndIf
+        Local $bScratchpad = _Model_IsScratchpad($hWnd)
         _Model_SaveGeometry($hWnd)
         _Model_SetState($hWnd, $STATE_TILED, $SOURCE_MANUAL)
         _Core_PrepareForTiling($hWnd)
-        _LogInfo("Tiled: " & _Core_Describe($hWnd))
+        _LogInfo("Tiled" & ($bScratchpad ? " (taken out of the scratchpad)" : "") & ": " & _Core_Describe($hWnd))
     EndIf
     _Core_Relayout()
 EndFunc   ;==>_Core_ToggleFloat
+
+; =============================================================================
+; Scratchpad (issue #24)
+;
+; MoveToScratchpad takes the active window out of the tiling and hides it.
+; ToggleScratchpad shows the next hidden scratchpad window as a floating
+; window, centred on the monitor of the active window, or hides the active
+; scratchpad window again (cycling through several windows, as in i3).
+; ToggleFloat on a shown scratchpad window tiles it again, which takes it out
+; of the scratchpad. On pause and on exit all hidden scratchpad windows are
+; shown, so no window gets lost.
+; =============================================================================
+
+Func _Core_MoveToScratchpad($hWnd)
+    If Not IsHWnd($hWnd) Or Not _W32_IsWindow($hWnd) Then Return
+    If _Model_IsScratchpad($hWnd) Then
+        ; Already in the scratchpad: just hide it.
+        _Core_HideScratchpadWindow($hWnd)
+        Return
+    EndIf
+    If Not _Model_Has($hWnd) And Not _Core_TryManage($hWnd) Then
+        _LogInfo("Active window cannot be moved to the scratchpad: " & _Filter_Check($hWnd))
+        Return
+    EndIf
+    If _Apply_IsProtected($hWnd) Then
+        _LogWarn("Cannot move " & _Core_Describe($hWnd) & " to the scratchpad because it belongs to an elevated process " & _
+                "(run TilingWM as administrator to do that).")
+        Return
+    EndIf
+    Local $bWasTiled = _Model_IsTiled($hWnd)
+    If $g_sPreselKey = _Model_Key($hWnd) Then _Core_ClearPreselect()
+    $g_iScratchSeq += 1
+    _Model_SetState($hWnd, $STATE_SCRATCHPAD, $SOURCE_MANUAL) ; leaves the order
+    _Model_Set($hWnd, "ScratchSeq", $g_iScratchSeq)
+    ; The first time it is shown it gets the default size (not its tile).
+    _Model_Set($hWnd, "HasScratchRect", False)
+    _Model_Set($hWnd, "ScratchMargins", _Apply_GetFrameMargins($hWnd))
+    _Apply_HideWindow($hWnd)
+    _LogInfo("Moved to the scratchpad (#" & $g_iScratchSeq & "): " & _Core_Describe($hWnd))
+    _Core_ShowHint($hWnd, _Osd_ScratchpadText(_Core_ScratchpadCount()))
+    If $bWasTiled Then _Core_Relayout()
+EndFunc   ;==>_Core_MoveToScratchpad
+
+Func _Core_ToggleScratchpad($hActive)
+    ; The active window is a shown scratchpad window: hide it.
+    If _Model_IsScratchpad($hActive) And _Filter_IsPresent($hActive) Then
+        _Core_HideScratchpadWindow($hActive)
+        Return
+    EndIf
+    Local $aKeys = _Model_Keys(), $hWnd, $hShown = 0, $bShown = False
+    Local $aHidden[UBound($aKeys) + 1], $aSeqs[UBound($aKeys) + 1], $iHidden = 0
+    For $sKey In $aKeys
+        $hWnd = _Model_KeyToHwnd($sKey)
+        If Not _Model_IsScratchpad($hWnd) Or Not _W32_IsWindow($hWnd) Then ContinueLoop
+        If _Filter_IsPresent($hWnd) Then
+            ; Shown but not active (e.g. behind a tile): the shown last wins.
+            If Not $bShown Or _Model_Get($hWnd, "ScratchSeq") = $g_iScratchLastSeq Then $hShown = $hWnd
+            $bShown = True
+        Else
+            $aHidden[$iHidden] = $hWnd
+            $aSeqs[$iHidden] = _Model_Get($hWnd, "ScratchSeq")
+            $iHidden += 1
+        EndIf
+    Next
+    If $bShown Then
+        ; A shown scratchpad window that is not active is brought to the front.
+        _LogDebug("Scratchpad window is shown but not active, activating it: " & _Core_Describe($hShown))
+        WinActivate($hShown)
+        Return
+    EndIf
+    If $iHidden = 0 Then
+        _LogInfo("The scratchpad is empty.")
+        _Core_ShowHint($hActive, _Osd_ScratchpadText(0))
+        Return
+    EndIf
+    $hWnd = $aHidden[_Scratch_NextIndex($aSeqs, $iHidden, $g_iScratchLastSeq)]
+    _Core_ShowScratchpadWindow($hWnd, _Core_CommandMonitor($hActive), True)
+EndFunc   ;==>_Core_ToggleScratchpad
+
+; Number of windows in the scratchpad (shown and hidden).
+Func _Core_ScratchpadCount()
+    Local $aKeys = _Model_Keys(), $iCount = 0
+    For $sKey In $aKeys
+        If _Model_IsScratchpad(_Model_KeyToHwnd($sKey)) Then $iCount += 1
+    Next
+    Return $iCount
+EndFunc   ;==>_Core_ScratchpadCount
+
+; Hides a shown scratchpad window and remembers where it was, so it comes back
+; there (see _Scratch_CalcRect).
+Func _Core_HideScratchpadWindow($hWnd)
+    If _Model_Key($hWnd) = $g_sScratchActivateKey Then $g_sScratchActivateKey = ""
+    If _Filter_IsPresent($hWnd) And Not _Core_IsMaximizedOrFullscreen($hWnd) Then
+        Local $aFrame = _W32_GetExtendedFrameBounds($hWnd)
+        If @error Then $aFrame = _W32_GetWindowRect($hWnd)
+        If IsArray($aFrame) And $aFrame[2] > 0 And $aFrame[3] > 0 Then
+            _Model_Set($hWnd, "ScratchX", $aFrame[0])
+            _Model_Set($hWnd, "ScratchY", $aFrame[1])
+            _Model_Set($hWnd, "ScratchW", $aFrame[2])
+            _Model_Set($hWnd, "ScratchH", $aFrame[3])
+            _Model_Set($hWnd, "ScratchMonitor", _Core_CurrentMonitorId($hWnd))
+            _Model_Set($hWnd, "HasScratchRect", True)
+            _Model_Set($hWnd, "ScratchMargins", _Apply_GetFrameMargins($hWnd))
+        EndIf
+    EndIf
+    _Apply_HideWindow($hWnd)
+    _LogInfo("Scratchpad window hidden: " & _Core_Describe($hWnd))
+EndFunc   ;==>_Core_HideScratchpadWindow
+
+; -----------------------------------------------------------------------------
+; Shows scratchpad window $hWnd as a floating window on monitor $sMonitor
+; (where it was, or centred, see _Scratch_CalcRect). With $bActivate it gets
+; the focus as soon as it is visible (the show is asynchronous).
+; -----------------------------------------------------------------------------
+Func _Core_ShowScratchpadWindow($hWnd, $sMonitor, $bActivate)
+    Local $iMonitor = _WorkArea_IndexOfId($sMonitor)
+    If $iMonitor < 0 Then $iMonitor = 0
+    $sMonitor = _WorkArea_GetId($iMonitor)
+    Local $aSaved = 0
+    If _Model_Get($hWnd, "HasScratchRect", False) Then
+        Local $aRect[4] = [_Model_Get($hWnd, "ScratchX"), _Model_Get($hWnd, "ScratchY"), _
+                _Model_Get($hWnd, "ScratchW"), _Model_Get($hWnd, "ScratchH")]
+        $aSaved = $aRect
+    EndIf
+    Local $aTarget = _Scratch_CalcRect(_WorkArea_Get($iMonitor), $aSaved, _Model_Get($hWnd, "ScratchMonitor") = $sMonitor)
+    ; Visible on another virtual desktop: hide it first, so it is shown again
+    ; (on which desktop Windows shows it is up to Windows).
+    If _W32_IsWindowVisible($hWnd) And _W32_IsCloaked($hWnd) Then _Apply_HideWindow($hWnd)
+    If $bActivate Then
+        $g_iScratchLastSeq = _Model_Get($hWnd, "ScratchSeq")
+        $g_sScratchActivateKey = _Model_Key($hWnd)
+    EndIf
+    _Apply_ShowWindowAt($hWnd, $aTarget, _Model_Get($hWnd, "ScratchMargins"), $bActivate)
+    _LogInfo("Scratchpad window shown on " & $sMonitor & " at " & $aTarget[0] & "," & $aTarget[1] & " " & _
+            $aTarget[2] & "x" & $aTarget[3] & ": " & _Core_Describe($hWnd))
+EndFunc   ;==>_Core_ShowScratchpadWindow
+
+; Shows all hidden scratchpad windows without activating them (pause, exit).
+; They stay in the scratchpad.
+Func _Core_ShowAllScratchpad()
+    If Not IsObj($g_oWindows) Then Return
+    Local $aKeys = _Model_Keys(), $hWnd, $sMonitor
+    For $sKey In $aKeys
+        $hWnd = _Model_KeyToHwnd($sKey)
+        If Not _Model_IsScratchpad($hWnd) Or Not _W32_IsWindow($hWnd) Or _W32_IsWindowVisible($hWnd) Then ContinueLoop
+        $sMonitor = _Model_Get($hWnd, "ScratchMonitor")
+        If $sMonitor = "" Then $sMonitor = _Core_CommandMonitor(0) ; monitor under the mouse
+        _Core_ShowScratchpadWindow($hWnd, $sMonitor, False)
+    Next
+EndFunc   ;==>_Core_ShowAllScratchpad
 
 ; -----------------------------------------------------------------------------
 ; Re-evaluates the rules for all managed windows after the configuration was
@@ -1936,6 +2100,8 @@ Func _Core_DumpState()
     For $sKey In $aKeys
         $hWnd = _Model_KeyToHwnd($sKey)
         If _Model_IsFloating($hWnd) Then _LogInfo("  floating (" & _Model_Get($hWnd, "StateSource") & ") " & _Core_Describe($hWnd))
+        If _Model_IsScratchpad($hWnd) Then _LogInfo("  scratchpad #" & _Model_Get($hWnd, "ScratchSeq") & _
+                (_W32_IsWindowVisible($hWnd) ? " (shown) " : " (hidden) ") & _Core_Describe($hWnd))
     Next
     ; Detailed window state, to find out how an application hides a window.
     For $sKey In $aKeys

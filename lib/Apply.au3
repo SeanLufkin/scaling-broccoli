@@ -127,3 +127,39 @@ Func _Apply_RestoreGeometry($hWnd, $iX, $iY, $iW, $iH, $bMaximize)
     If $iW <= 0 Or $iH <= 0 Then Return False
     Return _W32_SetNormalPosition($hWnd, $iX, $iY, $iW, $iH, ($bMaximize ? $W32_SW_MAXIMIZE : $W32_SW_SHOWNOACTIVATE))
 EndFunc   ;==>_Apply_RestoreGeometry
+
+; =============================================================================
+; Scratchpad (issue #24)
+; =============================================================================
+
+; Hides a window (it also leaves the taskbar and Alt+Tab). Asynchronous.
+Func _Apply_HideWindow($hWnd)
+    If Not _W32_IsWindow($hWnd) Then Return False
+    Return _W32_ShowWindowAsync($hWnd, $W32_SW_HIDE)
+EndFunc   ;==>_Apply_HideWindow
+
+; -----------------------------------------------------------------------------
+; Shows a hidden window so that its visible frame covers $aRect ([x, y, w, h]),
+; in front of all other windows. $aMargins are the invisible border widths
+; [left, top, right, bottom] (see _Apply_GetFrameMargins); they cannot be read
+; from a hidden window, so the caller remembers them from when it was visible.
+; A minimized or maximized window is restored first. With $bActivate the
+; window is activated by Windows when it is restored; otherwise it is shown
+; without taking the focus (the caller activates it once it is visible).
+; Asynchronous, so a busy application cannot block TilingWM.
+; -----------------------------------------------------------------------------
+Func _Apply_ShowWindowAt($hWnd, $aRect, $aMargins, $bActivate)
+    If Not _W32_IsWindow($hWnd) Then Return False
+    If Not IsArray($aMargins) Or UBound($aMargins) < 4 Then
+        Local $aNone[4] = [0, 0, 0, 0]
+        $aMargins = $aNone
+    EndIf
+    If _W32_IsIconic($hWnd) Or _W32_IsZoomed($hWnd) Then
+        _W32_ShowWindowAsync($hWnd, ($bActivate ? $W32_SW_RESTORE : $W32_SW_SHOWNOACTIVATE))
+    EndIf
+    Local $iFlags = BitOR($W32_SWP_SHOWWINDOW, $W32_SWP_NOOWNERZORDER, $W32_SWP_ASYNCWINDOWPOS)
+    If Not $bActivate Then $iFlags = BitOR($iFlags, $W32_SWP_NOACTIVATE)
+    ; hWndInsertAfter = 0 (HWND_TOP): in front of the tiles.
+    Return _W32_SetWindowPos($hWnd, $aRect[0] - $aMargins[0], $aRect[1] - $aMargins[1], _
+            $aRect[2] + $aMargins[0] + $aMargins[2], $aRect[3] + $aMargins[1] + $aMargins[3], $iFlags)
+EndFunc   ;==>_Apply_ShowWindowAt

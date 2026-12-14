@@ -109,6 +109,12 @@ Func _Osd_SplitText($sDirection)
     Return "Split: " & ($sDirection = $TREE_STACKED ? "on top of each other" : "side by side")
 EndFunc   ;==>_Osd_SplitText
 
+; Number of windows in the scratchpad (issue #24), e.g. "Scratchpad: 2 windows".
+Func _Osd_ScratchpadText($iCount)
+    If $iCount = 0 Then Return "Scratchpad is empty"
+    Return "Scratchpad: " & $iCount & " window" & ($iCount = 1 ? "" : "s")
+EndFunc   ;==>_Osd_ScratchpadText
+
 ; -----------------------------------------------------------------------------
 ; Creates the hint window. Called once at startup, before the settings window
 ; can exist (GUICreate changes AutoIt's "current" GUI).

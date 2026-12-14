@@ -22,6 +22,7 @@ Opt("MustDeclareVars", 1)
 #include "..\lib\Apply.au3"
 #include "..\lib\Border.au3"
 #include "..\lib\Drop.au3"
+#include "..\lib\Scratchpad.au3"
 #include "..\lib\Osd.au3"
 #include "..\lib\Autostart.au3"
 
@@ -50,6 +51,7 @@ _Test_HotkeySearch()
 _Test_Autostart()
 _Test_Drop()
 _Test_Osd()
+_Test_Scratchpad()
 
 Global $sSummary = $g_iPassed & " passed, " & $g_iFailed & " failed"
 ConsoleWrite($sSummary & @CRLF)
@@ -1062,3 +1064,54 @@ Func _Test_Osd()
     $s = _Tree_SplitDirection($aTree, "A")
     _Assert($s = $TREE_STACKED, "tree split direction after toggle = stacked (got " & $s & ")")
 EndFunc   ;==>_Test_Osd
+
+; Scratchpad (issue #24): size and position when shown, cycling order.
+Func _Test_Scratchpad()
+    Local $aArea[4] = [1920, 40, 1000, 800]
+    ; Never shown: 50 % x 60 % of the work area, centred.
+    Local $a = _Scratch_CalcRect($aArea, 0, False)
+    _Assert($a[0] = 2170 And $a[1] = 200 And $a[2] = 500 And $a[3] = 480, _
+            "scratchpad rect: default size centred (got " & $a[0] & "," & $a[1] & " " & $a[2] & "x" & $a[3] & ")")
+    ; Shown before on the same monitor, inside the work area: same place.
+    Local $aSaved[4] = [2000, 100, 300, 200]
+    $a = _Scratch_CalcRect($aArea, $aSaved, True)
+    _Assert($a[0] = 2000 And $a[1] = 100 And $a[2] = 300 And $a[3] = 200, _
+            "scratchpad rect: saved place on same monitor (got " & $a[0] & "," & $a[1] & " " & $a[2] & "x" & $a[3] & ")")
+    ; Other monitor: same size, centred.
+    $a = _Scratch_CalcRect($aArea, $aSaved, False)
+    _Assert($a[0] = 2270 And $a[1] = 340 And $a[2] = 300 And $a[3] = 200, _
+            "scratchpad rect: saved size centred on other monitor (got " & $a[0] & "," & $a[1] & " " & $a[2] & "x" & $a[3] & ")")
+    ; Same monitor, but partly outside the work area: centred.
+    Local $aOutside[4] = [2800, 100, 300, 200]
+    $a = _Scratch_CalcRect($aArea, $aOutside, True)
+    _Assert($a[0] = 2270 And $a[1] = 340, "scratchpad rect: partly outside is centred (got " & $a[0] & "," & $a[1] & ")")
+    ; Larger than the work area: limited to it.
+    Local $aLarge[4] = [0, 0, 1500, 900]
+    $a = _Scratch_CalcRect($aArea, $aLarge, False)
+    _Assert($a[0] = 1920 And $a[1] = 40 And $a[2] = 1000 And $a[3] = 800, _
+            "scratchpad rect: limited to the work area (got " & $a[0] & "," & $a[1] & " " & $a[2] & "x" & $a[3] & ")")
+    ; Empty saved size counts as never shown.
+    Local $aEmpty[4] = [0, 0, 0, 0]
+    $a = _Scratch_CalcRect($aArea, $aEmpty, True)
+    _Assert($a[2] = 500 And $a[3] = 480, "scratchpad rect: empty saved size uses default (got " & $a[2] & "x" & $a[3] & ")")
+
+    ; Cycling: numbers 5, 2, 9 (hidden windows in any order).
+    Local $aSeqs[3] = [5, 2, 9]
+    Local $i = _Scratch_NextIndex($aSeqs, 3, 0)
+    _Assert($i = 1, "scratchpad next: nothing shown yet -> smallest number (got " & $i & ")")
+    $i = _Scratch_NextIndex($aSeqs, 3, 2)
+    _Assert($i = 0, "scratchpad next: after 2 comes 5 (got " & $i & ")")
+    $i = _Scratch_NextIndex($aSeqs, 3, 6)
+    _Assert($i = 2, "scratchpad next: after 6 comes 9 (got " & $i & ")")
+    $i = _Scratch_NextIndex($aSeqs, 3, 9)
+    _Assert($i = 1, "scratchpad next: after the last starts again (got " & $i & ")")
+    $i = _Scratch_NextIndex($aSeqs, 0, 0)
+    _Assert($i = -1, "scratchpad next: empty list (got " & $i & ")")
+
+    Local $s = _Osd_ScratchpadText(0)
+    _Assert($s = "Scratchpad is empty", "osd text scratchpad empty (got '" & $s & "')")
+    $s = _Osd_ScratchpadText(1)
+    _Assert($s = "Scratchpad: 1 window", "osd text scratchpad 1 (got '" & $s & "')")
+    $s = _Osd_ScratchpadText(3)
+    _Assert($s = "Scratchpad: 3 windows", "osd text scratchpad 3 (got '" & $s & "')")
+EndFunc   ;==>_Test_Scratchpad

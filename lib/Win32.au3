@@ -22,6 +22,7 @@ Global Const $W32_WS_EX_TOOLWINDOW = 0x00000080
 Global Const $W32_WS_EX_NOACTIVATE = 0x08000000
 
 ; --- ShowWindow commands --------------------------------------------------------
+Global Const $W32_SW_HIDE = 0
 Global Const $W32_SW_MAXIMIZE = 3          ; = SW_SHOWMAXIMIZED
 Global Const $W32_SW_SHOWNOACTIVATE = 4
 Global Const $W32_SW_RESTORE = 9
@@ -29,6 +30,7 @@ Global Const $W32_SW_RESTORE = 9
 ; --- SetWindowPos flags ---------------------------------------------------------
 Global Const $W32_SWP_NOZORDER = 0x0004
 Global Const $W32_SWP_NOACTIVATE = 0x0010
+Global Const $W32_SWP_SHOWWINDOW = 0x0040
 Global Const $W32_SWP_NOOWNERZORDER = 0x0200
 Global Const $W32_SWP_ASYNCWINDOWPOS = 0x4000
 ; Synchronous move (used where the result is needed right away).

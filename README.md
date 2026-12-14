@@ -8,8 +8,9 @@ being opened, closed, minimized and restored through Windows hooks (no
 polling), and lets you rearrange windows by mouse (drag & drop) or by hotkey.
 
 Features: eight layouts with adjustable splits, floating windows (manual and
-by rule), drag & drop and hotkey reordering, directional focus, a coloured
-frame around the active window, a settings window and multiple monitors.
+by rule), a scratchpad for helper windows, drag & drop and hotkey reordering,
+directional focus, a coloured frame around the active window, a settings
+window and multiple monitors.
 
 ## Requirements
 
@@ -48,6 +49,8 @@ you want to tile those windows too.
 | `Ctrl+Alt+Shift+Up`    | `MoveUp`    | Swap the active window with the window above                 |
 | `Ctrl+Alt+Shift+Down`  | `MoveDown`  | Swap the active window with the window below                 |
 | `Ctrl+Alt+F`         | `ToggleFloat` | Toggle the active window between tiled and floating             |
+| `Ctrl+Alt+S`         | `ToggleScratchpad` | Show the next scratchpad window, or hide the active one (see "Scratchpad") |
+| `Ctrl+Alt+Shift+S`   | `MoveToScratchpad` | Move the active window to the scratchpad (it is hidden)    |
 | `Ctrl+Alt+L`         | `NextLayout`  | Switch to the next layout                                       |
 | `Ctrl+Alt+Shift+L`   | `PrevLayout`  | Switch to the previous layout                                   |
 | `Ctrl+Alt+,`         | `ShrinkMaster`| Make the main area smaller (5 % steps)                          |
@@ -234,6 +237,37 @@ Windows that are minimized, hidden (e.g. minimized to the tray) or moved to
 another virtual desktop keep their place in the order. They get no tile while
 they are away and return to the same place when they come back.
 
+## Scratchpad
+
+Some windows are needed often but only briefly: a terminal, notes, a
+calculator, a password manager, a music player. As tiled windows they would
+take a tile all the time. The **scratchpad** hides them and shows them on
+demand, floating in front of the tiles:
+
+- `Ctrl+Alt+Shift+S` moves the active window to the scratchpad: it leaves the
+  tiling and is hidden (also from the taskbar and Alt+Tab). The other windows
+  take its space.
+- `Ctrl+Alt+S` shows a scratchpad window, centred on the monitor of the active
+  window, in front of the tiles, and activates it. Pressing `Ctrl+Alt+S`
+  again while it is active hides it again.
+- The scratchpad holds any number of windows. Each time `Ctrl+Alt+S` shows a
+  window, it is the next one, in the order they were moved to the scratchpad
+  (after the last one it starts again with the first).
+- If a scratchpad window is shown but not active (e.g. you clicked a tile),
+  `Ctrl+Alt+S` brings it to the front first; the next press hides it.
+- The first time a window is shown it gets half the width and 60 % of the
+  height of the work area. After that it keeps the size and position you give
+  it; on another monitor it keeps its size and is centred.
+- `Ctrl+Alt+F` on a shown scratchpad window tiles it again, which takes it
+  out of the scratchpad. A scratchpad window that is closed leaves the
+  scratchpad.
+- When the tiling is paused and when TilingWM exits, all hidden scratchpad
+  windows are shown (without taking the focus), so no window gets lost.
+- Windows of elevated programs cannot be hidden by TilingWM unless it runs
+  as administrator itself.
+- The scratchpad is not saved: after a restart all windows are normal
+  windows again.
+
 ## Maximized windows
 
 Windows that are already maximized when TilingWM starts (or when they are
@@ -391,6 +425,8 @@ While paused:
   another monitor by hand is tiled on that monitor.
 - The tray icon shows a warning sign and its tooltip says
   "TilingWM - paused".
+- Hidden scratchpad windows are shown, as the scratchpad hotkeys do nothing
+  while paused.
 
 Resuming (also with *Retile*) rescans all windows and tiles them again. The
 pause is not saved: TilingWM always starts unpaused.
@@ -525,6 +561,7 @@ lib/
   Apply.au3           moving windows, Windows 11 frame correction (apply)
   Border.au3          frame around the active window, overlays       (apply)
   Drop.au3            drag & drop decision and preview area (pure)
+  Scratchpad.au3      scratchpad: size, position and cycling order (pure)
   Osd.au3             short on-screen hint (layout name, split)      (apply)
   Core.au3            glue: events -> model -> layout -> apply, drag & drop
   Commands.au3        hotkeys and _Cmd_* command functions

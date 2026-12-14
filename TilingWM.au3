@@ -23,7 +23,7 @@ Opt("GUIOnEventMode", 1)   ; settings window runs in event mode (non-modal)
 
 ; Declared before the includes, as the settings window shows the version.
 Global Const $APP_NAME = "TilingWM"
-Global Const $APP_VERSION = "0.21.0"
+Global Const $APP_VERSION = "0.22.0"
 
 #include <Misc.au3>
 #include "lib\Log.au3"
@@ -40,6 +40,7 @@ Global Const $APP_VERSION = "0.21.0"
 #include "lib\Border.au3"
 #include "lib\Osd.au3"
 #include "lib\Drop.au3"
+#include "lib\Scratchpad.au3"
 #include "lib\Core.au3"
 #include "lib\Commands.au3"
 #include "lib\Hooks.au3"
@@ -113,6 +114,7 @@ Func _Main_Shutdown()
     _Commands_UnregisterHotkeys()
     _Hooks_Shutdown()
     If IsObj($g_oWindows) Then _Core_ResetAllBorders() ; give windows their normal border back
+    _Core_ShowAllScratchpad() ; hidden scratchpad windows must not get lost
     _Osd_Shutdown()
     If $g_bRestoreOnExit And IsObj($g_oWindows) Then
         _LogInfo("Restoring original window positions.")

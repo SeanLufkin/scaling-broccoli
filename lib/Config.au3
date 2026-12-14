@@ -83,7 +83,7 @@ Global $g_sDropAddModifier = $CFG_DEFAULT_DROPADDMODIFIER
 ; character can no longer be typed.
 ; Convention of tiling window managers: modifier + arrow moves the focus,
 ; modifier + Shift + arrow moves the window.
-Global Const $CFG_HOTKEY_DEFAULTS[25][3] = [ _
+Global Const $CFG_HOTKEY_DEFAULTS[27][3] = [ _
         ["FocusLeft", "^!{LEFT}", "Focus window to the left"], _
         ["FocusRight", "^!{RIGHT}", "Focus window to the right"], _
         ["FocusUp", "^!{UP}", "Focus window above"], _
@@ -93,6 +93,8 @@ Global Const $CFG_HOTKEY_DEFAULTS[25][3] = [ _
         ["MoveUp", "^!+{UP}", "Swap with window above"], _
         ["MoveDown", "^!+{DOWN}", "Swap with window below"], _
         ["ToggleFloat", "^!f", "Toggle floating"], _
+        ["ToggleScratchpad", "^!s", "Show / hide the scratchpad"], _
+        ["MoveToScratchpad", "^!+s", "Move window to the scratchpad"], _
         ["NextLayout", "^!l", "Next layout"], _
         ["PrevLayout", "^!+l", "Previous layout"], _
         ["ShrinkMaster", "^!,", "Smaller main area"], _

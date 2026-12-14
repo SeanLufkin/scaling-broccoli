@@ -14,7 +14,8 @@
 ;
 ; Record fields:
 ;   Identity : Key, Process, Class, Title (title only for display/debugging)
-;   Status   : State ("tiled"/"floating"), StateSource ("auto"/"manual"/"rule"/"error")
+;   Status   : State ("tiled"/"floating"/"scratchpad"),
+;              StateSource ("auto"/"manual"/"rule"/"error")
 ;   Geometry : OrigX, OrigY, OrigW, OrigH, HasOrig, WasMaximized
 ;              (normal/restored rectangle from GetWindowPlacement before tiling,
 ;              plus the maximized state; used to restore floating windows)
@@ -26,6 +27,11 @@
 ;              user maximizes stays maximized and gets no tile meanwhile),
 ;              Fullscreen (last known fullscreen state, e.g. F11; handled like
 ;              Maximized)
+;   Scratchpad (issue #24, only for State "scratchpad"): ScratchSeq (number in
+;              the order the windows were moved to the scratchpad),
+;              HasScratchRect, ScratchX/Y/W/H and ScratchMonitor (visible
+;              frame when it was hidden the last time), ScratchMargins
+;              (invisible border widths, read while the window was visible)
 ;
 ; This file contains no Win32 calls except reading the current placement in
 ; _Model_SaveGeometry() and IsWindow in _Model_PruneDead().
@@ -33,6 +39,7 @@
 
 Global Const $STATE_TILED = "tiled"
 Global Const $STATE_FLOATING = "floating"
+Global Const $STATE_SCRATCHPAD = "scratchpad" ; hidden helper window, shown on demand (issue #24)
 
 Global Const $SOURCE_AUTO = "auto"       ; tiled automatically
 Global Const $SOURCE_MANUAL = "manual"   ; toggled by the user (hotkey)
@@ -133,6 +140,15 @@ Func _Model_Add($hWnd, $sProcess, $sClass, $sTitle)
     $oRec.Item("DragStartH") = 0
     $oRec.Item("Maximized") = False
     $oRec.Item("Fullscreen") = False
+    ; Scratchpad (issue #24)
+    $oRec.Item("ScratchSeq") = 0
+    $oRec.Item("HasScratchRect") = False
+    $oRec.Item("ScratchX") = 0
+    $oRec.Item("ScratchY") = 0
+    $oRec.Item("ScratchW") = 0
+    $oRec.Item("ScratchH") = 0
+    $oRec.Item("ScratchMonitor") = ""
+    $oRec.Item("ScratchMargins") = 0
 
     $g_oWindows.Add($sKey, $oRec)
     Return $oRec
@@ -171,9 +187,14 @@ Func _Model_IsFloating($hWnd)
     Return _Model_Get($hWnd, "State") = $STATE_FLOATING
 EndFunc   ;==>_Model_IsFloating
 
+Func _Model_IsScratchpad($hWnd)
+    Return _Model_Get($hWnd, "State") = $STATE_SCRATCHPAD
+EndFunc   ;==>_Model_IsScratchpad
+
 ; -----------------------------------------------------------------------------
 ; Changes the status and keeps the order array consistent:
-; tiled windows are appended to the order, floating windows are removed.
+; tiled windows are appended to the order, floating and scratchpad windows
+; are removed.
 ; -----------------------------------------------------------------------------
 Func _Model_SetState($hWnd, $sState, $sSource)
     If Not _Model_Has($hWnd) Then Return False
