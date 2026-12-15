@@ -6,7 +6,8 @@
 ;   General  - gaps, debounce timing, restore on exit, logging,
 ;              border colours of the active / other windows, start with
 ;              Windows (a shortcut in the Startup folder, see Autostart.au3)
-;   Layout   - layout at startup, default main area share and window count
+;   Layout   - layout at startup, default main area share and window count,
+;              and the current keys of the split hotkeys (issue #25)
 ;   Hotkeys  - key combination per action, recorded by pressing it
 ;   Rules    - list of float / tile / ignore rules (order matters), plus
 ;              the open windows to create a rule from (issue #9)
@@ -55,6 +56,13 @@ Global $g_idSetBorderWidth = 0
 Global $g_idSetMasterRatio = 0, $g_idSetMasterCount = 0, $g_idSetDropPreview = 0, $g_idSetShowLayoutHint = 0
 Global $g_idSetMasterRatio = 0, $g_idSetMasterCount = 0, $g_idSetDropPreview = 0, $g_idSetDropAddModifier = 0
 Global $g_idSetScratchWidth = 0, $g_idSetScratchHeight = 0 ; scratchpad window size (issue #24)
+; Layout tab: actions whose current keys are listed (issue #25), the label
+; that shows the key and the row of the action in $g_aHotkeys (-1 = unknown)
+Global Const $SET_LAYOUT_KEY_ACTIONS[9] = ["ShrinkMaster", "GrowMaster", "DecMasters", "IncMasters", "ResetLayout", _
+        "PreselectRight", "PreselectDown", "ToggleSplit", "NextLayout"]
+Global $g_aSetLayoutKeyLabels[1], $g_aSetLayoutKeyRows[1]
+$g_aSetLayoutKeyLabels[0] = 0
+$g_aSetLayoutKeyRows[0] = -1
 ; Start with Windows (issue #11): not stored in the INI; the state is the
 ; shortcut. Only a click on the checkbox makes Save change the shortcut.
 Global $g_idSetAutostart = 0, $g_idSetAutostartNote = 0, $g_bSetAutostartTouched = False
@@ -201,6 +209,10 @@ Func _Settings_Close()
     $g_aSetWindowItems[0] = 0
     ReDim $g_aSetWindows[1][3]
     $g_aSetWindows[0][0] = 0
+    ReDim $g_aSetLayoutKeyLabels[1]
+    $g_aSetLayoutKeyLabels[0] = 0
+    ReDim $g_aSetLayoutKeyRows[1]
+    $g_aSetLayoutKeyRows[0] = -1
 EndFunc   ;==>_Settings_Close
 
 ; =============================================================================
@@ -286,13 +298,25 @@ Func _Settings_CreateLayoutTab()
 
     GUICtrlCreateLabel( _
             "Layouts: fibonacci, master-stack (main area left), wide (main area on top), centered-master " & _
-            "(main area in the middle), columns, rows, grid, monocle (every window full size), manual (you choose " & _
-            "where the next window goes: Ctrl+Alt+H right, Ctrl+Alt+V below, Ctrl+Alt+T turns a split)." & @CRLF & @CRLF & _
-            "While TilingWM runs, the split can be changed with the default hotkeys Ctrl+Alt+, and Ctrl+Alt+. " & _
-            "(smaller / larger main area), Ctrl+Alt+Shift+, and Ctrl+Alt+Shift+. (fewer / more windows in the main " & _
-            "area) and Ctrl+Alt+Backspace (reset), or by resizing a window with the mouse (fibonacci, master-stack, " & _
-            "wide, centered-master, manual). The values here are the defaults used at startup and by reset.", _
-            $iLabelX, __Settings_Px(320), __Settings_Px(450), __Settings_Px(200))
+            "(main area in the middle), columns, rows, grid, monocle (one window at a time, full size) and " & _
+            "manual (you choose where the next window goes)." & @CRLF & @CRLF & _
+            "The values above are used at startup and when the split is reset. While TilingWM runs, " & _
+            "the split can be changed with these hotkeys or by resizing a tiled window with the mouse:", _
+            $iLabelX, __Settings_Px(316), __Settings_Px(450), __Settings_Px(100))
+
+    ; Current keys of the split and manual-layout actions (issue #25). They
+    ; follow the Hotkeys tab, including unsaved changes (_Settings_SetHotkey).
+    Local $iCount = UBound($SET_LAYOUT_KEY_ACTIONS), $iY
+    ReDim $g_aSetLayoutKeyLabels[$iCount]
+    ReDim $g_aSetLayoutKeyRows[$iCount]
+    For $i = 0 To $iCount - 1
+        $iY = __Settings_Px(418 + $i * 21)
+        $g_aSetLayoutKeyRows[$i] = __Settings_HotkeyActionRow($SET_LAYOUT_KEY_ACTIONS[$i])
+        GUICtrlCreateLabel(($g_aSetLayoutKeyRows[$i] >= 0 ? $g_aHotkeys[$g_aSetLayoutKeyRows[$i]][2] : $SET_LAYOUT_KEY_ACTIONS[$i]), _
+                __Settings_Px(40), $iY, __Settings_Px(250), __Settings_Px(18))
+        $g_aSetLayoutKeyLabels[$i] = GUICtrlCreateLabel("", __Settings_Px(296), $iY, __Settings_Px(170), __Settings_Px(18))
+    Next
+    GUICtrlCreateLabel("Change the keys in the Hotkeys tab.", $iLabelX, __Settings_Px(418 + $iCount * 21 + 8), __Settings_Px(450), __Settings_Px(18))
 EndFunc   ;==>_Settings_CreateLayoutTab
 
 ; Label + colour input + preview + "Pick..." button (IDs returned via ByRef).
@@ -931,7 +955,20 @@ Func _Settings_SetHotkey($iRow, $sHotkey)
     $g_aSetHotkeyValues[$iRow] = StringStripWS($sHotkey, 3)
     Local $sText = _Hotkey_ToText($g_aSetHotkeyValues[$iRow])
     GUICtrlSetData($g_aSetHotkeyButtons[$iRow], ($sText = "" ? "(none)" : $sText))
+    ; Keep the list on the Layout tab in step (issue #25).
+    For $i = 0 To UBound($g_aSetLayoutKeyRows) - 1
+        If $g_aSetLayoutKeyRows[$i] = $iRow And $g_aSetLayoutKeyLabels[$i] <> 0 Then _
+                GUICtrlSetData($g_aSetLayoutKeyLabels[$i], ($sText = "" ? "not assigned" : $sText))
+    Next
 EndFunc   ;==>_Settings_SetHotkey
+
+; Row of an action (column 0 of $g_aHotkeys), or -1.
+Func __Settings_HotkeyActionRow($sAction)
+    For $i = 0 To UBound($g_aHotkeys) - 1
+        If $g_aHotkeys[$i][0] = $sAction Then Return $i
+    Next
+    Return -1
+EndFunc   ;==>__Settings_HotkeyActionRow
 
 Func __Settings_HotkeyRow($idControl, ByRef $aControls)
     For $i = 0 To UBound($aControls) - 1

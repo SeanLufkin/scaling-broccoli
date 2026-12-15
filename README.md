@@ -370,7 +370,10 @@ at the bottom. It has four tabs:
   log file, border colours, the monitor of new windows and *Start TilingWM
   with Windows*
 - **Layout** – layout at startup, main area share, windows in the main area,
-  the drop preview while dragging and the size of scratchpad windows
+  the drop preview while dragging and the size of scratchpad windows; below,
+  a short explanation of the layouts and the keys that change the split, as
+  currently set in the Hotkeys tab (also before saving; "not assigned" for
+  cleared hotkeys)
 - **Hotkeys** – the key combination of every action, shown readably
   (`Ctrl+Alt+Left`) and changed by pressing the new combination. The
   **search field** at the top shows only the actions whose name, INI name or
