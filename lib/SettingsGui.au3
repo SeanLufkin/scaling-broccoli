@@ -371,7 +371,7 @@ Func _Settings_CreateHotkeysTab()
     ; Search (issue #23); created first, so Tab moves on to the first visible row.
     GUICtrlCreateLabel("Search:", __Settings_Px($SET_COL1_X), __Settings_Px(44), __Settings_Px(50), __Settings_Px(20))
     $g_idSetHotkeySearch = GUICtrlCreateInput("", __Settings_Px($SET_COL1_X + 52), __Settings_Px(40), __Settings_Px($SET_COL_WIDTH - 52), __Settings_Px(22))
-    GUICtrlSetTip($g_idSetHotkeySearch, "Shows only the actions whose name or key combination contains all words, " & _
+    GUICtrlSetTip($g_idSetHotkeySearch, "Shows only the actions whose name, key combination or group contains all words, " & _
             "e.g. ""float"" or ""ctrl+alt+f"". Ctrl+F jumps here, Esc clears the field.")
     _Settings_SetCueBanner($g_idSetHotkeySearch, "Search actions or keys (Ctrl+F)")
     GUICtrlCreateLabel("Click a field and press the new key combination (Esc cancels, Backspace or " & _
@@ -427,7 +427,7 @@ Func __Settings_PlaceHotkeyRows()
     Local $iCount = UBound($g_aHotkeys)
     Local $aVisible[_Settings_Max(1, $iCount)][4], $aRow[_Settings_Max(1, $iCount)], $n = 0
     For $i = 0 To $iCount - 1
-        If Not _Hotkey_MatchesSearch($g_sSetHotkeySearch, $g_aHotkeys[$i][0], $g_aHotkeys[$i][2], $g_aSetHotkeyValues[$i]) Then ContinueLoop
+        If Not _Hotkey_MatchesSearch($g_sSetHotkeySearch, $g_aHotkeys[$i][0], $g_aHotkeys[$i][2], $g_aSetHotkeyValues[$i], $g_aHotkeys[$i][3]) Then ContinueLoop
         $aVisible[$n][3] = $g_aHotkeys[$i][3]
         $aRow[$n] = $i
         $n += 1
@@ -469,7 +469,7 @@ Func _Settings_ApplyHotkeyFilter()
     For $i = 0 To $iCount - 1
         If $g_aSetHotkeyHeads[$i] <> 0 Then $iHead = $i
         $iState = $GUI_HIDE
-        If $bOnTab And _Hotkey_MatchesSearch($g_sSetHotkeySearch, $g_aHotkeys[$i][0], $g_aHotkeys[$i][2], $g_aSetHotkeyValues[$i]) Then
+        If $bOnTab And _Hotkey_MatchesSearch($g_sSetHotkeySearch, $g_aHotkeys[$i][0], $g_aHotkeys[$i][2], $g_aSetHotkeyValues[$i], $g_aHotkeys[$i][3]) Then
             $iState = $GUI_SHOW
             $aHeadShow[$iHead] = True
         EndIf

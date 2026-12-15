@@ -224,13 +224,14 @@ EndFunc   ;==>_Hotkey_MaxInt
 ; -----------------------------------------------------------------------------
 ; Search on the Hotkeys tab of the settings window (issue #23): True if every
 ; word of $sSearch occurs (case-insensitive, anywhere) in the readable action
-; name $sName, the INI action name $sAction or the readable key combination
-; of $sHotkey. An empty search matches every row.
+; name $sName, the INI action name $sAction, the readable key combination
+; of $sHotkey or the group heading $sGroup (issue #26, so searching for a
+; heading shows the whole group). An empty search matches every row.
 ; -----------------------------------------------------------------------------
-Func _Hotkey_MatchesSearch($sSearch, $sAction, $sName, $sHotkey)
+Func _Hotkey_MatchesSearch($sSearch, $sAction, $sName, $sHotkey, $sGroup = "")
     $sSearch = StringStripWS($sSearch, 7)
     If $sSearch = "" Then Return True
-    Local $sHaystack = $sName & @LF & $sAction & @LF & _Hotkey_ToText($sHotkey)
+    Local $sHaystack = $sName & @LF & $sAction & @LF & _Hotkey_ToText($sHotkey) & @LF & $sGroup
     Local $aWords = StringSplit($sSearch, " ", 2)
     For $sWord In $aWords
         If Not StringInStr($sHaystack, $sWord) Then Return False

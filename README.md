@@ -380,9 +380,9 @@ tabs:
   (`Ctrl+Alt+Left`) and changed by pressing the new combination. The
   actions are grouped (focus, swap windows, windows, layout and split,
   manual layout, other) and the groups are spread over two columns. The
-  **search field** at the top shows only the actions whose name, INI name or
-  key combination contains all typed words (e.g. `float`, `manual split` or
-  `ctrl+alt+f`). `Ctrl+F` jumps to the search field from every tab, `Esc`
+  **search field** at the top shows only the actions whose name, INI name,
+  key combination or group heading contains all typed words (e.g. `float`,
+  `manual split`, `other` or `ctrl+alt+f`). `Ctrl+F` jumps to the search field from every tab, `Esc`
   clears it, `Tab` moves on to the first result; groups without a match are
   hidden. The search only hides rows:
   *Save*, *Apply* and *Defaults* still apply to all hotkeys.

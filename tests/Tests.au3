@@ -919,6 +919,13 @@ Func _Test_HotkeySearch()
     _AssertSearch("manual split", "PreselectRight", "Manual: next window to the right", "^!h", False) ; one word missing
     _AssertSearch("xyz", "ToggleFloat", "Toggle floating", "^!f", False)
     _AssertSearch("ctrl", "ToggleFloat", "Toggle floating", "", False)          ; disabled: no key text
+    ; Group heading (issue #26): searching for it finds every row of the group.
+    Local $bGot = _Hotkey_MatchesSearch("other", "Quit", "Quit TilingWM", "^!+q", "Other")
+    _Assert($bGot, "hotkey search [other] finds the group Other (got " & $bGot & ")")
+    $bGot = _Hotkey_MatchesSearch("manual", "CancelPreselect", "Cancel preselection", "^!{ESC}", "Manual layout")
+    _Assert($bGot, "hotkey search [manual] finds the group Manual layout (got " & $bGot & ")")
+    $bGot = _Hotkey_MatchesSearch("other", "Quit", "Quit TilingWM", "^!+q")
+    _Assert(Not $bGot, "hotkey search [other] without group (got " & $bGot & ")")
     ; Every default row is found by its INI name.
     For $i = 0 To UBound($CFG_HOTKEY_DEFAULTS) - 1
         _AssertSearch($CFG_HOTKEY_DEFAULTS[$i][0], $CFG_HOTKEY_DEFAULTS[$i][0], $CFG_HOTKEY_DEFAULTS[$i][2], $CFG_HOTKEY_DEFAULTS[$i][1], True)
