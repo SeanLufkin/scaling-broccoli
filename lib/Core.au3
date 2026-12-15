@@ -1842,7 +1842,7 @@ Func _Core_ShowScratchpadWindow($hWnd, $sMonitor, $bActivate)
     Local $iMonitor = _WorkArea_IndexOfId($sMonitor)
     If $iMonitor < 0 Then $iMonitor = 0
     $sMonitor = _WorkArea_GetId($iMonitor)
-    Local $aTarget = _Scratch_CalcRect(_WorkArea_Get($iMonitor))
+    Local $aTarget = _Scratch_CalcRect(_WorkArea_Get($iMonitor), $g_iScratchWidthPct, $g_iScratchHeightPct)
     ; Visible on another virtual desktop: hide it first, so it is shown again
     ; (on which desktop Windows shows it is up to Windows).
     If _W32_IsWindowVisible($hWnd) And _W32_IsCloaked($hWnd) Then _Apply_HideWindow($hWnd)

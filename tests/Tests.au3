@@ -1068,12 +1068,23 @@ EndFunc   ;==>_Test_Osd
 ; Scratchpad (issue #24): size and position when shown, cycling order.
 Func _Test_Scratchpad()
     Local $aArea[4] = [1920, 40, 1000, 800]
-    ; Always 50 % x 60 % of the work area, centred.
-    Local $a = _Scratch_CalcRect($aArea)
+    ; 50 % x 60 % (defaults) of the work area, centred.
+    Local $a = _Scratch_CalcRect($aArea, $CFG_DEFAULT_SCRATCHWIDTH, $CFG_DEFAULT_SCRATCHHEIGHT)
     _Assert($a[0] = 2170 And $a[1] = 200 And $a[2] = 500 And $a[3] = 480, _
             "scratchpad rect: default size centred (got " & $a[0] & "," & $a[1] & " " & $a[2] & "x" & $a[3] & ")")
+    $a = _Scratch_CalcRect($aArea, 80, 30)
+    _Assert($a[0] = 2020 And $a[1] = 320 And $a[2] = 800 And $a[3] = 240, _
+            "scratchpad rect: 80 % x 30 % centred (got " & $a[0] & "," & $a[1] & " " & $a[2] & "x" & $a[3] & ")")
+    $a = _Scratch_CalcRect($aArea, 100, 100)
+    _Assert($a[0] = 1920 And $a[1] = 40 And $a[2] = 1000 And $a[3] = 800, _
+            "scratchpad rect: 100 % covers the work area (got " & $a[0] & "," & $a[1] & " " & $a[2] & "x" & $a[3] & ")")
+    $a = _Scratch_CalcRect($aArea, 150, 0)
+    _Assert($a[2] = 1000 And $a[3] = 8, "scratchpad rect: out of range limited to 1-100 % (got " & $a[2] & "x" & $a[3] & ")")
+    _Assert($CFG_DEFAULT_SCRATCHWIDTH >= $CFG_MIN_SCRATCHWIDTH And $CFG_DEFAULT_SCRATCHWIDTH <= $CFG_MAX_SCRATCHWIDTH And _
+            $CFG_DEFAULT_SCRATCHHEIGHT >= $CFG_MIN_SCRATCHHEIGHT And $CFG_DEFAULT_SCRATCHHEIGHT <= $CFG_MAX_SCRATCHHEIGHT, _
+            "scratchpad size defaults inside their ranges")
     Local $aOdd[4] = [0, 0, 1002, 805]
-    $a = _Scratch_CalcRect($aOdd)
+    $a = _Scratch_CalcRect($aOdd, 50, 60)
     _Assert($a[0] = 250 And $a[1] = 161 And $a[2] = 501 And $a[3] = 483, _
             "scratchpad rect: odd work area size (got " & $a[0] & "," & $a[1] & " " & $a[2] & "x" & $a[3] & ")")
 

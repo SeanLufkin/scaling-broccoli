@@ -8,20 +8,21 @@
 ; Apply.au3.
 ; =============================================================================
 
-; Size of a shown scratchpad window as a share of the work area.
-Global Const $SCRATCH_DEFAULT_WIDTH = 0.5
-Global Const $SCRATCH_DEFAULT_HEIGHT = 0.6
-
 ; -----------------------------------------------------------------------------
 ; Visible rectangle [x, y, w, h] of a scratchpad window that is shown on the
-; work area $aArea ([x, y, w, h]): always centred, $SCRATCH_DEFAULT_WIDTH x
-; $SCRATCH_DEFAULT_HEIGHT of the work area. Its last position and size are
-; deliberately not remembered.
+; work area $aArea ([x, y, w, h]): always centred, $iWidthPct x $iHeightPct
+; percent of the work area (settings ScratchpadWidth / ScratchpadHeight,
+; limited to 1-100). Its last position and size are deliberately not
+; remembered.
 ; -----------------------------------------------------------------------------
-Func _Scratch_CalcRect($aArea)
+Func _Scratch_CalcRect($aArea, $iWidthPct, $iHeightPct)
+    If $iWidthPct < 1 Then $iWidthPct = 1
+    If $iWidthPct > 100 Then $iWidthPct = 100
+    If $iHeightPct < 1 Then $iHeightPct = 1
+    If $iHeightPct > 100 Then $iHeightPct = 100
     Local $aRect[4]
-    $aRect[2] = Round($aArea[2] * $SCRATCH_DEFAULT_WIDTH)
-    $aRect[3] = Round($aArea[3] * $SCRATCH_DEFAULT_HEIGHT)
+    $aRect[2] = Round($aArea[2] * $iWidthPct / 100)
+    $aRect[3] = Round($aArea[3] * $iHeightPct / 100)
     $aRect[0] = $aArea[0] + Floor(($aArea[2] - $aRect[2]) / 2)
     $aRect[1] = $aArea[1] + Floor(($aArea[3] - $aRect[3]) / 2)
     Return $aRect

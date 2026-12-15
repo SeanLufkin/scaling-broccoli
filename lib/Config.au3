@@ -9,7 +9,7 @@
 ;   [General]   Layout, Gap, OuterGap, DebounceMs, DebounceMaxMs,
 ;               RestoreOnExit, NewWindowMonitor, Debug, LogFile, ActiveBorderColor,
 ;               InactiveBorderColor, BorderWidth, MasterRatio, MasterCount, DropPreview,
-;               ShowLayoutHint, DropAddModifier
+;               ShowLayoutHint, DropAddModifier, ScratchpadWidth, ScratchpadHeight
 ;   [Hotkeys]   <Action>=<AutoIt HotKeySet string>
 ;   [Rule.<n>]  Process, Class, Action (float | tile | ignore)
 ;
@@ -49,6 +49,9 @@ Global Const $CFG_DROPMOD_ALL = "ctrl|shift|alt|off" ; valid values, in the orde
 ; Texts shown in the settings combo box, in the same order as $CFG_DROPMOD_ALL.
 Global Const $CFG_DROPMOD_LABELS = "Ctrl|Shift|Alt|Off (always swap)"
 Global Const $CFG_DEFAULT_DROPADDMODIFIER = $CFG_DROPMOD_CTRL
+; Size of a shown scratchpad window in percent of the work area (issue #24).
+Global Const $CFG_DEFAULT_SCRATCHWIDTH = 50, $CFG_MIN_SCRATCHWIDTH = 20, $CFG_MAX_SCRATCHWIDTH = 100
+Global Const $CFG_DEFAULT_SCRATCHHEIGHT = 60, $CFG_MIN_SCRATCHHEIGHT = 20, $CFG_MAX_SCRATCHHEIGHT = 100
 
 ; --- Current values ([General]) --------------------------------------------------
 Global $g_sLayoutName = $CFG_DEFAULT_LAYOUT
@@ -71,6 +74,8 @@ Global $g_iMasterCount = $CFG_DEFAULT_MASTERCOUNT    ; default number of windows
 Global $g_bDropPreview = ($CFG_DEFAULT_DROPPREVIEW = 1)
 Global $g_bShowLayoutHint = ($CFG_DEFAULT_SHOWLAYOUTHINT = 1)
 Global $g_sDropAddModifier = $CFG_DEFAULT_DROPADDMODIFIER
+Global $g_iScratchWidthPct = $CFG_DEFAULT_SCRATCHWIDTH   ; scratchpad window width (% of the work area)
+Global $g_iScratchHeightPct = $CFG_DEFAULT_SCRATCHHEIGHT ; scratchpad window height (% of the work area)
 
 ; --- [Hotkeys] ----------------------------------------------------------------
 ; [i][0] = action name (resolved to the function _Cmd_<Action>)
@@ -168,6 +173,8 @@ Func _Config_Load()
                 StringReplace($CFG_DROPMOD_ALL, "|", ", ") & ", using '" & $CFG_DEFAULT_DROPADDMODIFIER & "'")
         $g_sDropAddModifier = $CFG_DEFAULT_DROPADDMODIFIER
     EndIf
+    $g_iScratchWidthPct = _Config_ReadInt("General", "ScratchpadWidth", $CFG_DEFAULT_SCRATCHWIDTH, $CFG_MIN_SCRATCHWIDTH, $CFG_MAX_SCRATCHWIDTH)
+    $g_iScratchHeightPct = _Config_ReadInt("General", "ScratchpadHeight", $CFG_DEFAULT_SCRATCHHEIGHT, $CFG_MIN_SCRATCHHEIGHT, $CFG_MAX_SCRATCHHEIGHT)
 
     _Config_MigrateHotkeys()
     For $i = 0 To UBound($g_aHotkeys) - 1
@@ -456,6 +463,10 @@ Func _Config_DefaultText()
     $s &= "; the dragged window is added to that monitor instead of swapping places." & @CRLF
     $s &= "; ctrl, shift, alt, or off (= always swap places)." & @CRLF
     $s &= "DropAddModifier=" & $CFG_DEFAULT_DROPADDMODIFIER & @CRLF
+    $s &= "; Size of a scratchpad window in percent of the work area (" & $CFG_MIN_SCRATCHWIDTH & "-" & $CFG_MAX_SCRATCHWIDTH & ")." & @CRLF
+    $s &= "; It is always shown centred on the monitor of the active window." & @CRLF
+    $s &= "ScratchpadWidth=" & $CFG_DEFAULT_SCRATCHWIDTH & @CRLF
+    $s &= "ScratchpadHeight=" & $CFG_DEFAULT_SCRATCHHEIGHT & @CRLF
     $s &= @CRLF
     $s &= "[Hotkeys]" & @CRLF
     $s &= "; AutoIt HotKeySet syntax: ^ = Ctrl, ! = Alt, + = Shift, # = Win, e.g. ^!{LEFT}" & @CRLF

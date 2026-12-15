@@ -255,9 +255,10 @@ demand, floating in front of the tiles:
   (after the last one it starts again with the first).
 - If a scratchpad window is shown but not active (e.g. you clicked a tile),
   `Ctrl+Alt+S` brings it to the front first; the next press hides it.
-- A scratchpad window is always shown in the same size: half the width and
-  60 % of the height of the work area. A size or position you give it is not
-  kept; the next time it is centred again.
+- A scratchpad window is always shown in the same size: by default half the
+  width and 60 % of the height of the work area (*Scratchpad width / height*
+  on the *Layout* tab of the settings window, 20-100 %). A size or position
+  you give it is not kept; the next time it is centred again.
 - `Ctrl+Alt+F` on a shown scratchpad window tiles it again, which takes it
   out of the scratchpad. A scratchpad window that is closed leaves the
   scratchpad.
@@ -368,8 +369,8 @@ at the bottom. It has four tabs:
 - **General** – gaps, re-layout delays, restore on exit, debug logging,
   log file, border colours, the monitor of new windows and *Start TilingWM
   with Windows*
-- **Layout** – layout at startup, main area share, windows in the main area
-  and the drop preview while dragging
+- **Layout** – layout at startup, main area share, windows in the main area,
+  the drop preview while dragging and the size of scratchpad windows
 - **Hotkeys** – the key combination of every action, shown readably
   (`Ctrl+Alt+Left`) and changed by pressing the new combination. The
   **search field** at the top shows only the actions whose name, INI name or
@@ -477,6 +478,8 @@ MasterCount=1         ; default number of windows in the main area
 DropPreview=1         ; 1 = highlight the drop target while dragging a window
 ShowLayoutHint=1      ; 1 = show the new layout / split briefly on screen
 DropAddModifier=ctrl  ; key to add a window to another monitor instead of swapping: ctrl, shift, alt, off
+ScratchpadWidth=50    ; width of a shown scratchpad window in % of the work area (20-100)
+ScratchpadHeight=60   ; height of a shown scratchpad window in % of the work area (20-100)
 ```
 
 (Inline comments are shown here for documentation only. In the real INI file,
