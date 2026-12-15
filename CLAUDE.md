@@ -20,6 +20,20 @@ summary comment describing what was implemented.
 ## Workflow
 
 1. Work on the session's development branch, never directly on `main`.
+   **Always work on top of the current `main`:** other sessions may have
+   pushed to `main` in the meantime, and a session starts with the state it
+   was given at its start.
+   - Before starting a task: `git fetch origin` and base the development
+     branch on `origin/main` (reset it to `origin/main` if all its commits
+     are already on `main`, otherwise rebase it onto `origin/main`).
+   - Before asking the maintainer to test and before fast-forwarding
+     `main`: fetch again and check
+     `git merge-base --is-ancestor origin/main HEAD`. If `main` has moved,
+     rebase onto `origin/main` first, so the build under test contains
+     everything and `main` stays linear.
+   - Never create merge commits; `main` must stay a linear history. If a
+     rebased branch cannot be force-pushed, continue on a new branch
+     (`claude/<topic>-<n>`) instead of merging.
 2. Claude cannot run AutoIt in its Linux container. **Every change is
    untested until the maintainer runs it on Windows** - say so plainly.
    Ask the maintainer to run `tests/Tests.au3` and to test the feature;
