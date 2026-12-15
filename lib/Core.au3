@@ -1769,9 +1769,10 @@ Func _Core_MoveToScratchpad($hWnd)
     _Model_SetState($hWnd, $STATE_SCRATCHPAD, $SOURCE_MANUAL) ; leaves the order
     _Model_Set($hWnd, "ScratchSeq", $g_iScratchSeq)
     _Model_Set($hWnd, "ScratchMargins", _Apply_GetFrameMargins($hWnd))
+    Local $sTitle = WinGetTitle($hWnd) ; current title, before the window is hidden
     _Apply_HideWindow($hWnd)
     _LogInfo("Moved to the scratchpad (#" & $g_iScratchSeq & "): " & _Core_Describe($hWnd))
-    _Core_ShowHint($hWnd, _Osd_ScratchpadText(_Core_ScratchpadCount()))
+    _Core_ShowHint($hWnd, _Osd_ScratchpadMovedText($sTitle, _Model_Get($hWnd, "Process"), _Core_ScratchpadCount()))
     If $bWasTiled Then _Core_Relayout()
 EndFunc   ;==>_Core_MoveToScratchpad
 
@@ -1804,7 +1805,7 @@ Func _Core_ToggleScratchpad($hActive)
     EndIf
     If $iHidden = 0 Then
         _LogInfo("The scratchpad is empty.")
-        _Core_ShowHint($hActive, _Osd_ScratchpadText(0))
+        _Core_ShowHint($hActive, _Osd_ScratchpadEmptyText())
         Return
     EndIf
     $hWnd = $aHidden[_Scratch_NextIndex($aSeqs, $iHidden, $g_iScratchLastSeq)]

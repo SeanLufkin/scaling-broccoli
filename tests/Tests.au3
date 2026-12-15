@@ -1109,12 +1109,20 @@ Func _Test_Scratchpad()
     $i = _Scratch_NextIndex($aSeqs, 0, 0)
     _Assert($i = -1, "scratchpad next: empty list (got " & $i & ")")
 
-    Local $s = _Osd_ScratchpadText(0)
+    Local $s = _Osd_ScratchpadEmptyText()
     _Assert($s = "Scratchpad is empty", "osd text scratchpad empty (got '" & $s & "')")
-    $s = _Osd_ScratchpadText(1)
-    _Assert($s = "Scratchpad: 1 window", "osd text scratchpad 1 (got '" & $s & "')")
-    $s = _Osd_ScratchpadText(3)
-    _Assert($s = "Scratchpad: 3 windows", "osd text scratchpad 3 (got '" & $s & "')")
+    ; Moved window (issue #27): its name, the count only from 2 windows on.
+    $s = _Osd_ScratchpadMovedText("Untitled - Notepad", "Notepad.exe", 1)
+    _Assert($s = "Moved to the scratchpad: Untitled - Notepad", "osd text scratchpad moved, 1 window (got '" & $s & "')")
+    $s = _Osd_ScratchpadMovedText("Untitled - Notepad", "Notepad.exe", 3)
+    _Assert($s = "Moved to the scratchpad: Untitled - Notepad (3 in the scratchpad)", "osd text scratchpad moved, 3 windows (got '" & $s & "')")
+    $s = _Osd_ScratchpadMovedText("  ", "WindowsTerminal.EXE", 1)
+    _Assert($s = "Moved to the scratchpad: WindowsTerminal", "osd text scratchpad moved, no title -> process (got '" & $s & "')")
+    $s = _Osd_ScratchpadMovedText("", "", 1)
+    _Assert($s = "Moved to the scratchpad: window", "osd text scratchpad moved, no title and process (got '" & $s & "')")
+    $s = _Osd_ScratchpadMovedText("A  very   long title of a document that goes on and on", "x.exe", 1)
+    _Assert($s = "Moved to the scratchpad: A very long title of a document that...", _
+            "osd text scratchpad moved, long title shortened (got '" & $s & "')")
 EndFunc   ;==>_Test_Scratchpad
 
 ; Hotkey groups in two columns of the settings window (issue #26).

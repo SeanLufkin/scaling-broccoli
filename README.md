@@ -246,7 +246,9 @@ demand, floating in front of the tiles:
 
 - `Ctrl+Alt+Shift+S` moves the active window to the scratchpad: it leaves the
   tiling and is hidden (also from the taskbar and Alt+Tab). The other windows
-  take its space.
+  take its space. The on-screen hint (if switched on) names the window, e.g.
+  "Moved to the scratchpad: Untitled - Notepad", and from the second window
+  on how many windows the scratchpad holds.
 - `Ctrl+Alt+S` shows a scratchpad window, centred on the monitor of the active
   window, in front of the tiles, and activates it. Pressing `Ctrl+Alt+S`
   again while it is active hides it again.

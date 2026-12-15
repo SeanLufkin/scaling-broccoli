@@ -109,11 +109,28 @@ Func _Osd_SplitText($sDirection)
     Return "Split: " & ($sDirection = $TREE_STACKED ? "on top of each other" : "side by side")
 EndFunc   ;==>_Osd_SplitText
 
-; Number of windows in the scratchpad (issue #24), e.g. "Scratchpad: 2 windows".
-Func _Osd_ScratchpadText($iCount)
-    If $iCount = 0 Then Return "Scratchpad is empty"
-    Return "Scratchpad: " & $iCount & " window" & ($iCount = 1 ? "" : "s")
-EndFunc   ;==>_Osd_ScratchpadText
+; Longest window name in a hint; longer titles are shortened with "...".
+Global Const $OSD_MAX_NAME = 40
+
+; ToggleScratchpad with an empty scratchpad (issue #24).
+Func _Osd_ScratchpadEmptyText()
+    Return "Scratchpad is empty"
+EndFunc   ;==>_Osd_ScratchpadEmptyText
+
+; A window was moved to the scratchpad (issue #27): says which one, as the
+; window disappears, e.g. "Moved to the scratchpad: Untitled - Notepad".
+; $sTitle is the window title, $sProcess the process name (used if the title
+; is empty, without ".exe"), $iCount the number of windows in the scratchpad
+; now; from 2 on it is added: "... (3 in the scratchpad)".
+Func _Osd_ScratchpadMovedText($sTitle, $sProcess, $iCount)
+    Local $sName = StringStripWS($sTitle, 7)
+    If $sName = "" Then $sName = StringRegExpReplace(StringStripWS($sProcess, 3), "(?i)\.exe$", "")
+    If $sName = "" Then $sName = "window"
+    If StringLen($sName) > $OSD_MAX_NAME Then $sName = StringStripWS(StringLeft($sName, $OSD_MAX_NAME - 3), 2) & "..."
+    Local $sText = "Moved to the scratchpad: " & $sName
+    If $iCount > 1 Then $sText &= " (" & $iCount & " in the scratchpad)"
+    Return $sText
+EndFunc   ;==>_Osd_ScratchpadMovedText
 
 ; -----------------------------------------------------------------------------
 ; Creates the hint window. Called once at startup, before the settings window
