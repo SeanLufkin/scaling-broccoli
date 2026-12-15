@@ -42,6 +42,16 @@ Global Const $SET_SS_SUNKEN = 0x1000
 Global $g_hSettingsGui = 0
 Global $g_fSettingsScale = 1.0     ; DPI scale factor for coordinates (fallback only)
 Global $g_idSetStatus = 0
+
+; --- Geometry (96-DPI units, scaled by Windows, see __Settings_BeginDpiUnaware) --
+; Wide rather than tall (issue #26): two columns on every tab. The window
+; must fit on 1366x768 and on 1920x1080 at 150 % (1280x720 units).
+Global Const $SET_WIN_WIDTH = 840          ; client width
+Global Const $SET_COL1_X = 24              ; left column
+Global Const $SET_COL2_X = 432             ; right column
+Global Const $SET_COL_WIDTH = 384          ; width of a column
+Global Const $SET_FIELD_OFFSET = 186       ; input field after its label
+Global Const $SET_TAB_MIN_BOTTOM = 492     ; bottom of the tabs (Rules tab content)
 Global Const $SET_RULE_ACTIONS = $RULE_ACTION_FLOAT & "|" & $RULE_ACTION_TILE & "|" & $RULE_ACTION_IGNORE
 Global $g_sSetLayoutItems = ""     ; "|"-separated layout names for the combo box
 
@@ -54,7 +64,7 @@ Global $g_idSetActiveColor = 0, $g_idSetActivePreview = 0, $g_idSetActivePick = 
 Global $g_idSetInactiveColor = 0, $g_idSetInactivePreview = 0, $g_idSetInactivePick = 0
 Global $g_idSetBorderWidth = 0
 Global $g_idSetMasterRatio = 0, $g_idSetMasterCount = 0, $g_idSetDropPreview = 0, $g_idSetShowLayoutHint = 0
-Global $g_idSetMasterRatio = 0, $g_idSetMasterCount = 0, $g_idSetDropPreview = 0, $g_idSetDropAddModifier = 0
+Global $g_idSetDropAddModifier = 0
 Global $g_idSetScratchWidth = 0, $g_idSetScratchHeight = 0 ; scratchpad window size (issue #24)
 ; Layout tab: actions whose current keys are listed (issue #25), the label
 ; that shows the key and the row of the action in $g_aHotkeys (-1 = unknown)
@@ -77,11 +87,16 @@ Global $g_hHotkeyConflictGui = 0, $g_idHotkeyConflictText = 0
 ; HotKeySet syntax as it will be saved.
 Global $g_aSetHotkeyButtons[1], $g_aSetHotkeyClear[1], $g_aSetHotkeyValues[1]
 Global $g_aSetHotkeyLabels[1]         ; action name label of each row
+; Groups (column 3 of $g_aHotkeys) with a heading, spread over two columns
+; (issue #26): heading label per row, 0 if the row is not the first of its
+; group (the heading belongs to the group's first row).
+Global $g_aSetHotkeyHeads[1]
+Global Const $SET_HOTKEY_TOP = 76     ; y of the first group heading (96 DPI)
+Global Const $SET_HOTKEY_ROW = 22     ; height of a row
+Global Const $SET_HOTKEY_HEAD = 24    ; height of a group heading
 ; Search field above the rows (issue #23): only the matching rows are shown.
 ; The field is polled by _Settings_Tick; rows are hidden and moved up, the
-; values of hidden rows are kept.
-Global Const $SET_HOTKEY_ROWS_Y = 96  ; y of the first row (96 DPI)
-Global Const $SET_HOTKEY_ROW_STEP = 21
+; values of hidden rows are kept. Groups without a match are hidden.
 Global $g_idSetHotkeySearch = 0, $g_idSetHotkeyNoMatch = 0
 Global $g_sSetHotkeySearch = ""       ; search text the rows are filtered by
 Global $g_idSetFindAccel = 0          ; dummy control for Ctrl+F
@@ -126,11 +141,16 @@ Func _Settings_Open($iTab = -1)
         Return
     EndIf
 
+    ; The tabs are as high as their content needs, at least $SET_TAB_MIN_BOTTOM
+    ; (the Rules tab); more hotkeys make the window taller (issue #26).
+    Local $iTabBottom = _Settings_Max($SET_TAB_MIN_BOTTOM, __Settings_HotkeysBottom() + 12)
+    Local $iW = $SET_WIN_WIDTH, $iButtonY = $iTabBottom + 32
+
     Local $hDpiPrev = __Settings_BeginDpiUnaware()
-    $g_hSettingsGui = GUICreate("TilingWM Settings", __Settings_Px(500), __Settings_Px(750))
+    $g_hSettingsGui = GUICreate("TilingWM Settings", __Settings_Px($iW), __Settings_Px($iButtonY + 38))
     GUISetOnEvent($GUI_EVENT_CLOSE, "_Settings_OnCancel", $g_hSettingsGui)
 
-    $g_idSetTab = GUICtrlCreateTab(__Settings_Px(8), __Settings_Px(8), __Settings_Px(484), __Settings_Px(672))
+    $g_idSetTab = GUICtrlCreateTab(__Settings_Px(8), __Settings_Px(8), __Settings_Px($iW - 16), __Settings_Px($iTabBottom - 8))
     GUICtrlSetOnEvent($g_idSetTab, "_Settings_OnTabChange")
     _Settings_CreateGeneralTab()
     _Settings_CreateLayoutTab()
@@ -138,27 +158,27 @@ Func _Settings_Open($iTab = -1)
     _Settings_CreateRulesTab()
     GUICtrlCreateTabItem("") ; end of tab definitions
 
-    $g_idSetStatus = GUICtrlCreateLabel("", __Settings_Px(8), __Settings_Px(682), __Settings_Px(484), __Settings_Px(28)) ; two lines
+    $g_idSetStatus = GUICtrlCreateLabel("", __Settings_Px(8), __Settings_Px($iTabBottom + 2), __Settings_Px($iW - 16), __Settings_Px(28)) ; two lines
 
-    Local $idOpenIni = GUICtrlCreateButton("Open INI file", __Settings_Px(8), __Settings_Px(712), __Settings_Px(100), __Settings_Px(28))
+    Local $idOpenIni = GUICtrlCreateButton("Open INI file", __Settings_Px(8), __Settings_Px($iButtonY), __Settings_Px(100), __Settings_Px(28))
     GUICtrlSetOnEvent($idOpenIni, "_Settings_OnOpenIni")
     GUICtrlSetTip($idOpenIni, "Open TilingWM.ini in the default text editor")
-    Local $idDefaults = GUICtrlCreateButton("Defaults", __Settings_Px(116), __Settings_Px(712), __Settings_Px(80), __Settings_Px(28))
+    Local $idDefaults = GUICtrlCreateButton("Defaults", __Settings_Px(116), __Settings_Px($iButtonY), __Settings_Px(80), __Settings_Px(28))
     GUICtrlSetOnEvent($idDefaults, "_Settings_OnDefaults")
     GUICtrlSetTip($idDefaults, "Reset General, Layout and Hotkeys to their default values (rules and autostart stay unchanged)")
-    ; Version, small and grey between the buttons ($APP_VERSION: TilingWM.au3)
-    Local $idVersion = GUICtrlCreateLabel("v" & $APP_VERSION, __Settings_Px(198), __Settings_Px(719), __Settings_Px(46), __Settings_Px(16), $SS_CENTER)
+    ; Version, small and grey next to the buttons ($APP_VERSION: TilingWM.au3)
+    Local $idVersion = GUICtrlCreateLabel("v" & $APP_VERSION, __Settings_Px(204), __Settings_Px($iButtonY + 7), __Settings_Px(60), __Settings_Px(16))
     GUICtrlSetFont($idVersion, 7.5)
     GUICtrlSetColor($idVersion, 0x808080)
     GUICtrlSetTip($idVersion, $APP_NAME & " " & $APP_VERSION)
-    Local $idSave = GUICtrlCreateButton("Save", __Settings_Px(246), __Settings_Px(712), __Settings_Px(78), __Settings_Px(28))
+    Local $idSave = GUICtrlCreateButton("Save", __Settings_Px($iW - 260), __Settings_Px($iButtonY), __Settings_Px(78), __Settings_Px(28))
     GUICtrlSetOnEvent($idSave, "_Settings_OnSave")
     GUICtrlSetTip($idSave, "Save and apply the settings, then close the window")
-    Local $idApply = GUICtrlCreateButton("Apply", __Settings_Px(330), __Settings_Px(712), __Settings_Px(78), __Settings_Px(28))
+    Local $idApply = GUICtrlCreateButton("Apply", __Settings_Px($iW - 174), __Settings_Px($iButtonY), __Settings_Px(78), __Settings_Px(28))
     GUICtrlSetOnEvent($idApply, "_Settings_OnApply")
     GUICtrlSetTip($idApply, "Save and apply the settings, keep the window open")
     GUICtrlSetState($idSave, $GUI_DEFBUTTON)
-    Local $idCancel = GUICtrlCreateButton("Cancel", __Settings_Px(414), __Settings_Px(712), __Settings_Px(78), __Settings_Px(28))
+    Local $idCancel = GUICtrlCreateButton("Cancel", __Settings_Px($iW - 88), __Settings_Px($iButtonY), __Settings_Px(78), __Settings_Px(28))
     GUICtrlSetOnEvent($idCancel, "_Settings_OnCancel")
 
     ; Ctrl+F jumps to the search field of the Hotkeys tab (issue #23).
@@ -221,118 +241,126 @@ EndFunc   ;==>_Settings_Close
 
 Func _Settings_CreateGeneralTab()
     $g_aSetTabItems[0] = GUICtrlCreateTabItem("General")
-    Local $iLabelX = __Settings_Px(24), $iFieldX = __Settings_Px(220)
+    Local $iL = $SET_COL1_X, $iR = $SET_COL2_X, $iW = $SET_COL_WIDTH
 
-    $g_idSetGap = _Settings_CreateNumber("Gap between windows (px):", __Settings_Px(48), $CFG_MIN_GAP, $CFG_MAX_GAP)
-    $g_idSetOuterGap = _Settings_CreateNumber("Gap to the screen edge (px):", __Settings_Px(82), $CFG_MIN_OUTERGAP, $CFG_MAX_OUTERGAP)
-    $g_idSetDebounce = _Settings_CreateNumber("Re-layout delay (ms):", __Settings_Px(116), $CFG_MIN_DEBOUNCE, $CFG_MAX_DEBOUNCE)
+    ; Left column: gaps, timing, exit, logging
+    $g_idSetGap = _Settings_CreateNumber("Gap between windows (px):", $iL, 48, $CFG_MIN_GAP, $CFG_MAX_GAP)
+    $g_idSetOuterGap = _Settings_CreateNumber("Gap to the screen edge (px):", $iL, 82, $CFG_MIN_OUTERGAP, $CFG_MAX_OUTERGAP)
+    $g_idSetDebounce = _Settings_CreateNumber("Re-layout delay (ms):", $iL, 116, $CFG_MIN_DEBOUNCE, $CFG_MAX_DEBOUNCE)
     GUICtrlSetTip($g_idSetDebounce, "Quiet time before several window events are merged into one re-layout")
-    $g_idSetDebounceMax = _Settings_CreateNumber("Maximum re-layout delay (ms):", __Settings_Px(150), $CFG_MIN_DEBOUNCEMAX, $CFG_MAX_DEBOUNCEMAX)
+    $g_idSetDebounceMax = _Settings_CreateNumber("Maximum re-layout delay (ms):", $iL, 150, $CFG_MIN_DEBOUNCEMAX, $CFG_MAX_DEBOUNCEMAX)
     GUICtrlSetTip($g_idSetDebounceMax, "Upper limit for the delay while events keep arriving")
 
     $g_idSetRestoreOnExit = GUICtrlCreateCheckbox("Move tiled windows back to their original position on exit", _
-            $iLabelX, __Settings_Px(190), __Settings_Px(440), __Settings_Px(20))
-    $g_idSetDebug = GUICtrlCreateCheckbox("Debug logging (detailed messages)", $iLabelX, __Settings_Px(218), __Settings_Px(440), __Settings_Px(20))
+            __Settings_Px($iL), __Settings_Px(190), __Settings_Px($iW), __Settings_Px(20))
+    $g_idSetDebug = GUICtrlCreateCheckbox("Debug logging (detailed messages)", __Settings_Px($iL), __Settings_Px(218), __Settings_Px($iW), __Settings_Px(20))
 
-    GUICtrlCreateLabel("Log file:", $iLabelX, __Settings_Px(256), __Settings_Px(190), __Settings_Px(20))
-    $g_idSetLogFile = GUICtrlCreateInput("", $iFieldX, __Settings_Px(252), __Settings_Px(240), __Settings_Px(22))
+    GUICtrlCreateLabel("Log file:", __Settings_Px($iL), __Settings_Px(256), __Settings_Px($SET_FIELD_OFFSET - 6), __Settings_Px(20))
+    $g_idSetLogFile = GUICtrlCreateInput("", __Settings_Px($iL + $SET_FIELD_OFFSET), __Settings_Px(252), __Settings_Px($iW - $SET_FIELD_OFFSET), __Settings_Px(22))
     GUICtrlCreateLabel("Only written with debug logging. File name only (.log/.txt), e.g. TilingWM.log.", _
-            $iLabelX, __Settings_Px(282), __Settings_Px(440), __Settings_Px(20))
+            __Settings_Px($iL), __Settings_Px(282), __Settings_Px($iW), __Settings_Px(32))
 
-    ; Border colours (issue #2)
-    _Settings_CreateColorRow("Active window border:", __Settings_Px(316), $g_idSetActiveColor, $g_idSetActivePreview, $g_idSetActivePick)
+    ; Right column: border colours (issue #2)
+    _Settings_CreateColorRow("Active window border:", $iR, 48, $g_idSetActiveColor, $g_idSetActivePreview, $g_idSetActivePick)
     GUICtrlSetTip($g_idSetActiveColor, "Colour of the border around the active window, e.g. #3B82F6. Empty = off.")
-    _Settings_CreateColorRow("Other windows border:", __Settings_Px(350), $g_idSetInactiveColor, $g_idSetInactivePreview, $g_idSetInactivePick)
+    _Settings_CreateColorRow("Other windows border:", $iR, 82, $g_idSetInactiveColor, $g_idSetInactivePreview, $g_idSetInactivePick)
     GUICtrlSetTip($g_idSetInactiveColor, "Border colour of the other managed windows (thin Windows 11 border). Empty = Windows default.")
-    $g_idSetBorderWidth = _Settings_CreateNumber("Active border width (px):", __Settings_Px(384), $CFG_MIN_BORDERWIDTH, $CFG_MAX_BORDERWIDTH)
+    $g_idSetBorderWidth = _Settings_CreateNumber("Active border width (px):", $iR, 116, $CFG_MIN_BORDERWIDTH, $CFG_MAX_BORDERWIDTH)
     GUICtrlSetTip($g_idSetBorderWidth, "Frame drawn in the gap around the active window; keep it <= the gap. 0 = only the thin Windows 11 border.")
     GUICtrlCreateLabel("Colours as #RRGGBB. Empty: active = no border, other = Windows default.", _
-            $iLabelX, __Settings_Px(414), __Settings_Px(450), __Settings_Px(20))
+            __Settings_Px($iR), __Settings_Px(150), __Settings_Px($iW), __Settings_Px(32))
 
     ; Monitor of new windows (issue #8)
     $g_idSetNewWindowFocused = GUICtrlCreateCheckbox("Open new windows on the monitor of the active window", _
-            $iLabelX, __Settings_Px(450), __Settings_Px(440), __Settings_Px(20))
+            __Settings_Px($iR), __Settings_Px(190), __Settings_Px($iW), __Settings_Px(20))
     GUICtrlSetTip($g_idSetNewWindowFocused, "Windows that open while TilingWM runs go to the monitor of the last active tiled window. " & _
             "Off = where the application opens them.")
 
     ; Start with Windows (issue #11)
-    $g_idSetAutostart = GUICtrlCreateCheckbox("Start TilingWM with Windows", $iLabelX, __Settings_Px(486), __Settings_Px(440), __Settings_Px(20))
+    $g_idSetAutostart = GUICtrlCreateCheckbox("Start TilingWM with Windows", __Settings_Px($iR), __Settings_Px(218), __Settings_Px($iW), __Settings_Px(20))
     GUICtrlSetOnEvent($g_idSetAutostart, "_Settings_OnAutostartClick")
     GUICtrlSetTip($g_idSetAutostart, "Creates the shortcut " & $AUTOSTART_LINK_NAME & " in your Startup folder (shell:startup); " & _
             "unchecking deletes it. No admin rights or registry entries needed.")
-    $g_idSetAutostartNote = GUICtrlCreateLabel("", $iLabelX, __Settings_Px(510), __Settings_Px(450), __Settings_Px(34))
+    $g_idSetAutostartNote = GUICtrlCreateLabel("", __Settings_Px($iR), __Settings_Px(242), __Settings_Px($iW), __Settings_Px(46))
 EndFunc   ;==>_Settings_CreateGeneralTab
 
 ; Layout tab (issue #4): layout at startup and the default split parameters.
 Func _Settings_CreateLayoutTab()
     $g_aSetTabItems[1] = GUICtrlCreateTabItem("Layout")
-    Local $iLabelX = __Settings_Px(24), $iFieldX = __Settings_Px(220)
+    Local $iL = $SET_COL1_X, $iR = $SET_COL2_X, $iW = $SET_COL_WIDTH
 
-    GUICtrlCreateLabel("Layout at startup:", $iLabelX, __Settings_Px(52), __Settings_Px(190), __Settings_Px(20))
-    $g_idSetLayout = GUICtrlCreateCombo("", $iFieldX, __Settings_Px(48), __Settings_Px(160), __Settings_Px(220), BitOR($SET_CBS_DROPDOWNLIST, $SET_WS_VSCROLL))
-    $g_idSetMasterRatio = _Settings_CreateNumber("Main area share (%):", __Settings_Px(88), $CFG_MIN_MASTERRATIO, $CFG_MAX_MASTERRATIO)
+    ; Left column: the settings and what the layouts are
+    GUICtrlCreateLabel("Layout at startup:", __Settings_Px($iL), __Settings_Px(52), __Settings_Px($SET_FIELD_OFFSET - 6), __Settings_Px(20))
+    $g_idSetLayout = GUICtrlCreateCombo("", __Settings_Px($iL + $SET_FIELD_OFFSET), __Settings_Px(48), __Settings_Px(160), __Settings_Px(220), _
+            BitOR($SET_CBS_DROPDOWNLIST, $SET_WS_VSCROLL))
+    $g_idSetMasterRatio = _Settings_CreateNumber("Main area share (%):", $iL, 82, $CFG_MIN_MASTERRATIO, $CFG_MAX_MASTERRATIO)
     GUICtrlSetTip($g_idSetMasterRatio, "Share of the main area in master-stack, wide and centered-master, and of the first split in fibonacci")
-    $g_idSetMasterCount = _Settings_CreateNumber("Windows in the main area:", __Settings_Px(122), $CFG_MIN_MASTERCOUNT, $CFG_MAX_MASTERCOUNT)
+    $g_idSetMasterCount = _Settings_CreateNumber("Windows in the main area:", $iL, 116, $CFG_MIN_MASTERCOUNT, $CFG_MAX_MASTERCOUNT)
     GUICtrlSetTip($g_idSetMasterCount, "Number of windows in the main area of master-stack, wide and centered-master")
-    ; Drop preview (issue #10)
-    $g_idSetDropPreview = GUICtrlCreateCheckbox("Show where a dragged window will go", _
-            $iLabelX, __Settings_Px(160), __Settings_Px(440), __Settings_Px(20))
-    GUICtrlSetTip($g_idSetDropPreview, "While a tiled window is dragged, highlight the tile it would swap with, " & _
-            "or the monitor it would join, if the mouse is released there.")
     ; On-screen hint (issue #15)
     $g_idSetShowLayoutHint = GUICtrlCreateCheckbox("Show the layout name briefly when it changes", _
-            $iLabelX, __Settings_Px(184), __Settings_Px(440), __Settings_Px(20))
+            __Settings_Px($iL), __Settings_Px(150), __Settings_Px($iW), __Settings_Px(20))
     GUICtrlSetTip($g_idSetShowLayoutHint, "Shows the new layout, main area share, number of main windows or split direction " & _
             "for about a second in the middle of the monitor.")
+    ; Drop preview (issue #10)
+    $g_idSetDropPreview = GUICtrlCreateCheckbox("Show where a dragged window will go", _
+            __Settings_Px($iL), __Settings_Px(176), __Settings_Px($iW), __Settings_Px(20))
+    GUICtrlSetTip($g_idSetDropPreview, "While a tiled window is dragged, highlight the tile it would swap with, " & _
+            "or the monitor it would join, if the mouse is released there.")
     ; Add to another monitor instead of swapping (issue #20)
-    GUICtrlCreateLabel("Key to add instead of swap:", $iLabelX, __Settings_Px(216), __Settings_Px(190), __Settings_Px(20))
-    $g_idSetDropAddModifier = GUICtrlCreateCombo("", $iFieldX, __Settings_Px(212), __Settings_Px(100), __Settings_Px(120), $SET_CBS_DROPDOWNLIST)
+    GUICtrlCreateLabel("Key to add instead of swap:", __Settings_Px($iL), __Settings_Px(210), __Settings_Px($SET_FIELD_OFFSET - 6), __Settings_Px(20))
+    $g_idSetDropAddModifier = GUICtrlCreateCombo("", __Settings_Px($iL + $SET_FIELD_OFFSET), __Settings_Px(206), __Settings_Px(100), __Settings_Px(120), $SET_CBS_DROPDOWNLIST)
     GUICtrlSetTip($g_idSetDropAddModifier, "Hold this key while releasing a dragged window over a window on another monitor: " & _
             "the dragged window is added to that monitor by its layout instead of swapping places. Off = always swap.")
     ; Scratchpad window size (issue #24)
-    $g_idSetScratchWidth = _Settings_CreateNumber("Scratchpad width (%):", __Settings_Px(246), $CFG_MIN_SCRATCHWIDTH, $CFG_MAX_SCRATCHWIDTH)
+    $g_idSetScratchWidth = _Settings_CreateNumber("Scratchpad width (%):", $iL, 240, $CFG_MIN_SCRATCHWIDTH, $CFG_MAX_SCRATCHWIDTH)
     GUICtrlSetTip($g_idSetScratchWidth, "Width of a shown scratchpad window in percent of the work area " & _
             "(it is always centred on the monitor of the active window)")
-    $g_idSetScratchHeight = _Settings_CreateNumber("Scratchpad height (%):", __Settings_Px(280), $CFG_MIN_SCRATCHHEIGHT, $CFG_MAX_SCRATCHHEIGHT)
+    $g_idSetScratchHeight = _Settings_CreateNumber("Scratchpad height (%):", $iL, 274, $CFG_MIN_SCRATCHHEIGHT, $CFG_MAX_SCRATCHHEIGHT)
     GUICtrlSetTip($g_idSetScratchHeight, "Height of a shown scratchpad window in percent of the work area")
 
     GUICtrlCreateLabel( _
             "Layouts: fibonacci, master-stack (main area left), wide (main area on top), centered-master " & _
             "(main area in the middle), columns, rows, grid, monocle (one window at a time, full size) and " & _
             "manual (you choose where the next window goes)." & @CRLF & @CRLF & _
-            "The values above are used at startup and when the split is reset. While TilingWM runs, " & _
-            "the split can be changed with these hotkeys or by resizing a tiled window with the mouse:", _
-            $iLabelX, __Settings_Px(316), __Settings_Px(450), __Settings_Px(100))
+            "The main area share and the number of windows in it are used at startup and when the split is reset.", _
+            __Settings_Px($iL), __Settings_Px(316), __Settings_Px($iW), __Settings_Px(150))
 
-    ; Current keys of the split and manual-layout actions (issue #25). They
-    ; follow the Hotkeys tab, including unsaved changes (_Settings_SetHotkey).
+    ; Right column: current keys of the split and manual-layout actions
+    ; (issue #25). They follow the Hotkeys tab, including unsaved changes
+    ; (_Settings_SetHotkey).
+    GUICtrlCreateLabel("While TilingWM runs, the split can be changed with these hotkeys or by resizing " & _
+            "a tiled window with the mouse:", __Settings_Px($iR), __Settings_Px(48), __Settings_Px($iW), __Settings_Px(32))
     Local $iCount = UBound($SET_LAYOUT_KEY_ACTIONS), $iY
     ReDim $g_aSetLayoutKeyLabels[$iCount]
     ReDim $g_aSetLayoutKeyRows[$iCount]
     For $i = 0 To $iCount - 1
-        $iY = __Settings_Px(418 + $i * 21)
+        $iY = __Settings_Px(88 + $i * 21)
         $g_aSetLayoutKeyRows[$i] = __Settings_HotkeyActionRow($SET_LAYOUT_KEY_ACTIONS[$i])
         GUICtrlCreateLabel(($g_aSetLayoutKeyRows[$i] >= 0 ? $g_aHotkeys[$g_aSetLayoutKeyRows[$i]][2] : $SET_LAYOUT_KEY_ACTIONS[$i]), _
-                __Settings_Px(40), $iY, __Settings_Px(250), __Settings_Px(18))
-        $g_aSetLayoutKeyLabels[$i] = GUICtrlCreateLabel("", __Settings_Px(296), $iY, __Settings_Px(170), __Settings_Px(18))
+                __Settings_Px($iR + 12), $iY, __Settings_Px(214), __Settings_Px(18))
+        $g_aSetLayoutKeyLabels[$i] = GUICtrlCreateLabel("", __Settings_Px($iR + 230), $iY, __Settings_Px($iW - 230), __Settings_Px(18))
     Next
-    GUICtrlCreateLabel("Change the keys in the Hotkeys tab.", $iLabelX, __Settings_Px(418 + $iCount * 21 + 8), __Settings_Px(450), __Settings_Px(18))
+    GUICtrlCreateLabel("Change the keys in the Hotkeys tab.", __Settings_Px($iR), __Settings_Px(88 + $iCount * 21 + 8), __Settings_Px($iW), __Settings_Px(18))
 EndFunc   ;==>_Settings_CreateLayoutTab
 
 ; Label + colour input + preview + "Pick..." button (IDs returned via ByRef).
-Func _Settings_CreateColorRow($sLabel, $iY, ByRef $idInput, ByRef $idPreview, ByRef $idPick)
-    GUICtrlCreateLabel($sLabel, __Settings_Px(24), $iY + __Settings_Px(4), __Settings_Px(190), __Settings_Px(20))
-    $idInput = GUICtrlCreateInput("", __Settings_Px(220), $iY, __Settings_Px(90), __Settings_Px(22))
+; $iX, $iY: column and row in 96-DPI units (not yet scaled).
+Func _Settings_CreateColorRow($sLabel, $iX, $iY, ByRef $idInput, ByRef $idPreview, ByRef $idPick)
+    Local $iF = $iX + $SET_FIELD_OFFSET
+    GUICtrlCreateLabel($sLabel, __Settings_Px($iX), __Settings_Px($iY + 4), __Settings_Px($SET_FIELD_OFFSET - 6), __Settings_Px(20))
+    $idInput = GUICtrlCreateInput("", __Settings_Px($iF), __Settings_Px($iY), __Settings_Px(84), __Settings_Px(22))
     GUICtrlSetOnEvent($idInput, "_Settings_OnColorEdited")
-    $idPreview = GUICtrlCreateLabel("", __Settings_Px(318), $iY, __Settings_Px(36), __Settings_Px(22), $SET_SS_SUNKEN)
-    $idPick = GUICtrlCreateButton("Pick...", __Settings_Px(362), $iY - __Settings_Px(1), __Settings_Px(70), __Settings_Px(24))
+    $idPreview = GUICtrlCreateLabel("", __Settings_Px($iF + 92), __Settings_Px($iY), __Settings_Px(32), __Settings_Px(22), $SET_SS_SUNKEN)
+    $idPick = GUICtrlCreateButton("Pick...", __Settings_Px($iF + 132), __Settings_Px($iY - 1), __Settings_Px(66), __Settings_Px(24))
     GUICtrlSetOnEvent($idPick, "_Settings_OnPickColor")
 EndFunc   ;==>_Settings_CreateColorRow
 
 ; Label + number input with up/down control. Returns the input control ID.
-Func _Settings_CreateNumber($sLabel, $iY, $iMin, $iMax)
-    GUICtrlCreateLabel($sLabel, __Settings_Px(24), $iY + __Settings_Px(4), __Settings_Px(190), __Settings_Px(20))
-    Local $idInput = GUICtrlCreateInput("", __Settings_Px(220), $iY, __Settings_Px(90), __Settings_Px(22), $SET_ES_NUMBER)
+; $iX, $iY: column and row in 96-DPI units (not yet scaled).
+Func _Settings_CreateNumber($sLabel, $iX, $iY, $iMin, $iMax)
+    GUICtrlCreateLabel($sLabel, __Settings_Px($iX), __Settings_Px($iY + 4), __Settings_Px($SET_FIELD_OFFSET - 6), __Settings_Px(20))
+    Local $idInput = GUICtrlCreateInput("", __Settings_Px($iX + $SET_FIELD_OFFSET), __Settings_Px($iY), __Settings_Px(90), __Settings_Px(22), $SET_ES_NUMBER)
     Local $idUpDown = GUICtrlCreateUpdown($idInput)
     GUICtrlSetLimit($idUpDown, $iMax, $iMin)
     Return $idInput
@@ -341,58 +369,119 @@ EndFunc   ;==>_Settings_CreateNumber
 Func _Settings_CreateHotkeysTab()
     $g_aSetTabItems[2] = GUICtrlCreateTabItem("Hotkeys")
     ; Search (issue #23); created first, so Tab moves on to the first visible row.
-    GUICtrlCreateLabel("Search:", __Settings_Px(24), __Settings_Px(44), __Settings_Px(50), __Settings_Px(20))
-    $g_idSetHotkeySearch = GUICtrlCreateInput("", __Settings_Px(76), __Settings_Px(40), __Settings_Px(398), __Settings_Px(22))
+    GUICtrlCreateLabel("Search:", __Settings_Px($SET_COL1_X), __Settings_Px(44), __Settings_Px(50), __Settings_Px(20))
+    $g_idSetHotkeySearch = GUICtrlCreateInput("", __Settings_Px($SET_COL1_X + 52), __Settings_Px(40), __Settings_Px($SET_COL_WIDTH - 52), __Settings_Px(22))
     GUICtrlSetTip($g_idSetHotkeySearch, "Shows only the actions whose name or key combination contains all words, " & _
             "e.g. ""float"" or ""ctrl+alt+f"". Ctrl+F jumps here, Esc clears the field.")
     _Settings_SetCueBanner($g_idSetHotkeySearch, "Search actions or keys (Ctrl+F)")
     GUICtrlCreateLabel("Click a field and press the new key combination (Esc cancels, Backspace or " & _
-            """Clear"" disables the hotkey).", __Settings_Px(24), __Settings_Px(66), __Settings_Px(450), __Settings_Px(28))
+            """Clear"" disables the hotkey).", __Settings_Px($SET_COL2_X), __Settings_Px(38), __Settings_Px($SET_COL_WIDTH), __Settings_Px(30))
     Local $iHotkeyCount = UBound($g_aHotkeys)
     ReDim $g_aSetHotkeyButtons[$iHotkeyCount]
     ReDim $g_aSetHotkeyClear[$iHotkeyCount]
     ReDim $g_aSetHotkeyValues[$iHotkeyCount]
     ReDim $g_aSetHotkeyLabels[$iHotkeyCount]
+    ReDim $g_aSetHotkeyHeads[$iHotkeyCount]
     For $i = 0 To $iHotkeyCount - 1
-        $g_aSetHotkeyLabels[$i] = GUICtrlCreateLabel($g_aHotkeys[$i][2] & ":", 0, 0, 1, 1)
+        ; Group heading before the first row of a group (issue #26)
+        $g_aSetHotkeyHeads[$i] = 0
+        If $i = 0 Or $g_aHotkeys[$i][3] <> $g_aHotkeys[$i - 1][3] Then
+            $g_aSetHotkeyHeads[$i] = GUICtrlCreateLabel($g_aHotkeys[$i][3], 0, 0, 1, 1)
+            GUICtrlSetFont($g_aSetHotkeyHeads[$i], 8.5, 700)
+        EndIf
+        $g_aSetHotkeyLabels[$i] = GUICtrlCreateLabel(__Settings_HotkeyLabel($g_aHotkeys[$i][2], $g_aHotkeys[$i][3]) & ":", 0, 0, 1, 1)
         $g_aSetHotkeyButtons[$i] = GUICtrlCreateButton("", 0, 0, 1, 1)
         GUICtrlSetOnEvent($g_aSetHotkeyButtons[$i], "_Settings_OnHotkeyClick")
         $g_aSetHotkeyClear[$i] = GUICtrlCreateButton("Clear", 0, 0, 1, 1)
         GUICtrlSetOnEvent($g_aSetHotkeyClear[$i], "_Settings_OnHotkeyClear")
         $g_aSetHotkeyValues[$i] = ""
-        _Settings_PlaceHotkeyRow($i, $i)
     Next
-    $g_idSetHotkeyNoMatch = GUICtrlCreateLabel("", __Settings_Px(24), __Settings_Px($SET_HOTKEY_ROWS_Y + 3), __Settings_Px(450), __Settings_Px(18))
+    $g_idSetHotkeyNoMatch = GUICtrlCreateLabel("", __Settings_Px($SET_COL1_X), __Settings_Px($SET_HOTKEY_TOP + 4), __Settings_Px($SET_WIN_WIDTH - 48), __Settings_Px(18))
     GUICtrlSetColor($g_idSetHotkeyNoMatch, $SET_ERROR_COLOR)
+    __Settings_PlaceHotkeyRows() ; all rows; the filter runs again when the tab is shown
 EndFunc   ;==>_Settings_CreateHotkeysTab
 
-; Moves the controls of hotkey row $iRow to visible position $iSlot.
-Func _Settings_PlaceHotkeyRow($iRow, $iSlot)
-    Local $iY = __Settings_Px($SET_HOTKEY_ROWS_Y + $iSlot * $SET_HOTKEY_ROW_STEP)
-    GUICtrlSetPos($g_aSetHotkeyLabels[$iRow], __Settings_Px(24), $iY + __Settings_Px(3), __Settings_Px(220), __Settings_Px(18))
-    GUICtrlSetPos($g_aSetHotkeyButtons[$iRow], __Settings_Px(250), $iY, __Settings_Px(166), __Settings_Px(20))
-    GUICtrlSetPos($g_aSetHotkeyClear[$iRow], __Settings_Px(420), $iY, __Settings_Px(54), __Settings_Px(20))
-EndFunc   ;==>_Settings_PlaceHotkeyRow
+; Description without a prefix that repeats the group heading
+; ("Manual: next window below" under "Manual layout").
+Func __Settings_HotkeyLabel($sText, $sGroup)
+    Local $sPrefix = StringRegExpReplace($sGroup, " .*", "") & ": "
+    If StringLeft($sText, StringLen($sPrefix)) <> $sPrefix Then Return $sText
+    Local $sRest = StringMid($sText, StringLen($sPrefix) + 1)
+    Return StringUpper(StringLeft($sRest, 1)) & StringMid($sRest, 2)
+EndFunc   ;==>__Settings_HotkeyLabel
+
+; Bottom of the hotkey columns with all rows shown (96-DPI units), the same
+; arithmetic as __Settings_PlaceHotkeyRows. Decides the height of the window.
+Func __Settings_HotkeysBottom()
+    Local $iRows = UBound($g_aHotkeys)
+    Local $iSecond = _Hotkey_SecondColumnStart($g_aHotkeys, $SET_HOTKEY_ROW, $SET_HOTKEY_HEAD)
+    Local $iLeft = $iSecond * $SET_HOTKEY_ROW + _Hotkey_GroupCount($g_aHotkeys, 0, $iSecond) * $SET_HOTKEY_HEAD
+    Local $iRight = ($iRows - $iSecond) * $SET_HOTKEY_ROW + _Hotkey_GroupCount($g_aHotkeys, $iSecond, $iRows) * $SET_HOTKEY_HEAD
+    Return $SET_HOTKEY_TOP + _Settings_Max($iLeft, $iRight)
+EndFunc   ;==>__Settings_HotkeysBottom
+
+; Places the rows matching $g_sSetHotkeySearch (all if it is empty) in their
+; groups, spread over two columns (issues #23, #26). Only moves controls;
+; returns the number of rows placed.
+Func __Settings_PlaceHotkeyRows()
+    Local $iCount = UBound($g_aHotkeys)
+    Local $aVisible[_Settings_Max(1, $iCount)][4], $aRow[_Settings_Max(1, $iCount)], $n = 0
+    For $i = 0 To $iCount - 1
+        If Not _Hotkey_MatchesSearch($g_sSetHotkeySearch, $g_aHotkeys[$i][0], $g_aHotkeys[$i][2], $g_aSetHotkeyValues[$i]) Then ContinueLoop
+        $aVisible[$n][3] = $g_aHotkeys[$i][3]
+        $aRow[$n] = $i
+        $n += 1
+    Next
+    If $n > 0 Then ReDim $aVisible[$n][4]
+    Local $iSecond = ($n > 0 ? _Hotkey_SecondColumnStart($aVisible, $SET_HOTKEY_ROW, $SET_HOTKEY_HEAD) : 0)
+    Local $iX = $SET_COL1_X, $iY = $SET_HOTKEY_TOP, $iW = $SET_COL_WIDTH, $iRow, $iHead
+    For $k = 0 To $n - 1
+        $iRow = $aRow[$k]
+        If $k = $iSecond Then
+            $iX = $SET_COL2_X
+            $iY = $SET_HOTKEY_TOP
+        EndIf
+        If $k = 0 Or $aVisible[$k][3] <> $aVisible[$k - 1][3] Then
+            ; Heading of this group: it belongs to the group's first row.
+            $iHead = $iRow
+            While $iHead > 0 And $g_aSetHotkeyHeads[$iHead] = 0
+                $iHead -= 1
+            WEnd
+            GUICtrlSetPos($g_aSetHotkeyHeads[$iHead], __Settings_Px($iX), __Settings_Px($iY + 6), __Settings_Px($iW), __Settings_Px(16))
+            $iY += $SET_HOTKEY_HEAD
+        EndIf
+        GUICtrlSetPos($g_aSetHotkeyLabels[$iRow], __Settings_Px($iX + 8), __Settings_Px($iY + 3), __Settings_Px($iW - 196), __Settings_Px(18))
+        GUICtrlSetPos($g_aSetHotkeyButtons[$iRow], __Settings_Px($iX + $iW - 182), __Settings_Px($iY), __Settings_Px(132), __Settings_Px(20))
+        GUICtrlSetPos($g_aSetHotkeyClear[$iRow], __Settings_Px($iX + $iW - 46), __Settings_Px($iY), __Settings_Px(46), __Settings_Px(20))
+        $iY += $SET_HOTKEY_ROW
+    Next
+    Return $n
+EndFunc   ;==>__Settings_PlaceHotkeyRows
 
 ; Shows only the rows matching $g_sSetHotkeySearch, without gaps (issue #23).
 ; Only hides and moves controls; the values of hidden rows are kept.
 Func _Settings_ApplyHotkeyFilter()
     If $g_hSettingsGui = 0 Then Return
     Local $bOnTab = (GUICtrlRead($g_idSetTab) = $SET_HOTKEYS_TAB_INDEX)
-    Local $iSlot = 0, $iState
-    For $i = 0 To UBound($g_aHotkeys) - 1
-        If _Hotkey_MatchesSearch($g_sSetHotkeySearch, $g_aHotkeys[$i][0], $g_aHotkeys[$i][2], $g_aSetHotkeyValues[$i]) Then
-            _Settings_PlaceHotkeyRow($i, $iSlot)
-            $iSlot += 1
-            $iState = ($bOnTab ? $GUI_SHOW : $GUI_HIDE)
-        Else
-            $iState = $GUI_HIDE
+    Local $iSlots = __Settings_PlaceHotkeyRows()
+    Local $iCount = UBound($g_aHotkeys), $iState, $iHead = 0
+    Local $aHeadShow[_Settings_Max(1, $iCount)] ; per heading row: a row of its group is shown
+    For $i = 0 To $iCount - 1
+        If $g_aSetHotkeyHeads[$i] <> 0 Then $iHead = $i
+        $iState = $GUI_HIDE
+        If $bOnTab And _Hotkey_MatchesSearch($g_sSetHotkeySearch, $g_aHotkeys[$i][0], $g_aHotkeys[$i][2], $g_aSetHotkeyValues[$i]) Then
+            $iState = $GUI_SHOW
+            $aHeadShow[$iHead] = True
         EndIf
         GUICtrlSetState($g_aSetHotkeyLabels[$i], $iState)
         GUICtrlSetState($g_aSetHotkeyButtons[$i], $iState)
         GUICtrlSetState($g_aSetHotkeyClear[$i], $iState)
     Next
-    If $iSlot = 0 Then
+    ; Group headings (issue #26): only groups with a shown row.
+    For $i = 0 To $iCount - 1
+        If $g_aSetHotkeyHeads[$i] <> 0 Then GUICtrlSetState($g_aSetHotkeyHeads[$i], ($aHeadShow[$i] ? $GUI_SHOW : $GUI_HIDE))
+    Next
+    If $iSlots = 0 Then
         GUICtrlSetData($g_idSetHotkeyNoMatch, "No hotkey matches """ & StringStripWS($g_sSetHotkeySearch, 7) & """.")
     Else
         GUICtrlSetData($g_idSetHotkeyNoMatch, "")
@@ -432,52 +521,52 @@ EndFunc   ;==>_Settings_SetCueBanner
 
 Func _Settings_CreateRulesTab()
     $g_aSetTabItems[3] = GUICtrlCreateTabItem("Rules")
+    Local $iL = $SET_COL1_X, $iW = $SET_WIN_WIDTH - 48 ; full width
     GUICtrlCreateLabel("Rules are checked from top to bottom, the first match wins. " & _
             "Wildcards * and ? are allowed, case is ignored. Changes apply to open windows too.", _
-            __Settings_Px(24), __Settings_Px(40), __Settings_Px(450), __Settings_Px(32))
+            __Settings_Px($iL), __Settings_Px(40), __Settings_Px($iW), __Settings_Px(30))
 
-    $g_idSetRuleList = GUICtrlCreateListView("Process|Class|Action", __Settings_Px(24), __Settings_Px(76), __Settings_Px(452), __Settings_Px(170))
+    $g_idSetRuleList = GUICtrlCreateListView("Process|Class|Action", __Settings_Px($iL), __Settings_Px(72), __Settings_Px($iW), __Settings_Px(140))
     GUICtrlSendMsg($g_idSetRuleList, 0x1036, 0, BitOR($SET_LVS_EX_GRIDLINES, $SET_LVS_EX_FULLROWSELECT)) ; LVM_SETEXTENDEDLISTVIEWSTYLE
-    GUICtrlSendMsg($g_idSetRuleList, 0x101E, 0, __Settings_Px(170)) ; LVM_SETCOLUMNWIDTH column 0
-    GUICtrlSendMsg($g_idSetRuleList, 0x101E, 1, __Settings_Px(190)) ; column 1
-    GUICtrlSendMsg($g_idSetRuleList, 0x101E, 2, __Settings_Px(70))  ; column 2
+    GUICtrlSendMsg($g_idSetRuleList, 0x101E, 0, __Settings_Px(300)) ; LVM_SETCOLUMNWIDTH column 0
+    GUICtrlSendMsg($g_idSetRuleList, 0x101E, 1, __Settings_Px(370)) ; column 1
+    GUICtrlSendMsg($g_idSetRuleList, 0x101E, 2, __Settings_Px(90))  ; column 2
 
-    GUICtrlCreateLabel("Process:", __Settings_Px(24), __Settings_Px(260), __Settings_Px(60), __Settings_Px(20))
-    $g_idSetRuleProcess = GUICtrlCreateInput("", __Settings_Px(84), __Settings_Px(256), __Settings_Px(150), __Settings_Px(22))
+    ; Fields of a rule in one row, the buttons below
+    GUICtrlCreateLabel("Process:", __Settings_Px($iL), __Settings_Px(226), __Settings_Px(54), __Settings_Px(20))
+    $g_idSetRuleProcess = GUICtrlCreateInput("", __Settings_Px($iL + 56), __Settings_Px(222), __Settings_Px(220), __Settings_Px(22))
     GUICtrlSetTip($g_idSetRuleProcess, "Executable name, e.g. firefox.exe (empty = any)")
-    GUICtrlCreateLabel("Class:", __Settings_Px(246), __Settings_Px(260), __Settings_Px(44), __Settings_Px(20))
-    $g_idSetRuleClass = GUICtrlCreateInput("", __Settings_Px(290), __Settings_Px(256), __Settings_Px(186), __Settings_Px(22))
+    GUICtrlCreateLabel("Class:", __Settings_Px($iL + 290), __Settings_Px(226), __Settings_Px(42), __Settings_Px(20))
+    $g_idSetRuleClass = GUICtrlCreateInput("", __Settings_Px($iL + 334), __Settings_Px(222), __Settings_Px(260), __Settings_Px(22))
     GUICtrlSetTip($g_idSetRuleClass, "Window class, e.g. MozillaWindowClass (empty = any)")
-
-    GUICtrlCreateLabel("Action:", __Settings_Px(24), __Settings_Px(292), __Settings_Px(60), __Settings_Px(20))
-    $g_idSetRuleAction = GUICtrlCreateCombo("", __Settings_Px(84), __Settings_Px(288), __Settings_Px(100), __Settings_Px(120), $SET_CBS_DROPDOWNLIST)
+    GUICtrlCreateLabel("Action:", __Settings_Px($iL + 608), __Settings_Px(226), __Settings_Px(46), __Settings_Px(20))
+    $g_idSetRuleAction = GUICtrlCreateCombo("", __Settings_Px($iL + 656), __Settings_Px(222), __Settings_Px($iW - 656), __Settings_Px(120), $SET_CBS_DROPDOWNLIST)
     _Settings_SetComboItems($g_idSetRuleAction, $SET_RULE_ACTIONS, $RULE_ACTION_FLOAT)
 
-    Local $idAdd = GUICtrlCreateButton("Add", __Settings_Px(200), __Settings_Px(287), __Settings_Px(66), __Settings_Px(26))
+    Local $idAdd = GUICtrlCreateButton("Add", __Settings_Px($iL), __Settings_Px(254), __Settings_Px(76), __Settings_Px(26))
     GUICtrlSetOnEvent($idAdd, "_Settings_OnRuleAdd")
-    Local $idUpdate = GUICtrlCreateButton("Update", __Settings_Px(272), __Settings_Px(287), __Settings_Px(66), __Settings_Px(26))
+    Local $idUpdate = GUICtrlCreateButton("Update", __Settings_Px($iL + 82), __Settings_Px(254), __Settings_Px(76), __Settings_Px(26))
     GUICtrlSetOnEvent($idUpdate, "_Settings_OnRuleUpdate")
     GUICtrlSetTip($idUpdate, "Replace the selected rule with the values above")
-    Local $idRemove = GUICtrlCreateButton("Remove", __Settings_Px(344), __Settings_Px(287), __Settings_Px(66), __Settings_Px(26))
+    Local $idRemove = GUICtrlCreateButton("Remove", __Settings_Px($iL + 164), __Settings_Px(254), __Settings_Px(76), __Settings_Px(26))
     GUICtrlSetOnEvent($idRemove, "_Settings_OnRuleRemove")
-
-    Local $idUp = GUICtrlCreateButton("Move up", __Settings_Px(24), __Settings_Px(326), __Settings_Px(80), __Settings_Px(26))
+    Local $idUp = GUICtrlCreateButton("Move up", __Settings_Px($iL + 262), __Settings_Px(254), __Settings_Px(80), __Settings_Px(26))
     GUICtrlSetOnEvent($idUp, "_Settings_OnRuleUp")
-    Local $idDown = GUICtrlCreateButton("Move down", __Settings_Px(110), __Settings_Px(326), __Settings_Px(80), __Settings_Px(26))
+    Local $idDown = GUICtrlCreateButton("Move down", __Settings_Px($iL + 348), __Settings_Px(254), __Settings_Px(80), __Settings_Px(26))
     GUICtrlSetOnEvent($idDown, "_Settings_OnRuleDown")
 
     ; Open windows (issue #9): pick a window instead of typing its names.
     GUICtrlCreateLabel("Open windows - select one to fill in its process and class:", _
-            __Settings_Px(24), __Settings_Px(370), __Settings_Px(450), __Settings_Px(18))
-    $g_idSetWindowList = GUICtrlCreateListView("Window|Process|Class", __Settings_Px(24), __Settings_Px(390), __Settings_Px(452), __Settings_Px(176))
+            __Settings_Px($iL), __Settings_Px(296), __Settings_Px($iW), __Settings_Px(18))
+    $g_idSetWindowList = GUICtrlCreateListView("Window|Process|Class", __Settings_Px($iL), __Settings_Px(316), __Settings_Px($iW), __Settings_Px(130))
     GUICtrlSendMsg($g_idSetWindowList, 0x1036, 0, BitOR($SET_LVS_EX_GRIDLINES, $SET_LVS_EX_FULLROWSELECT)) ; LVM_SETEXTENDEDLISTVIEWSTYLE
-    GUICtrlSendMsg($g_idSetWindowList, 0x101E, 0, __Settings_Px(180)) ; LVM_SETCOLUMNWIDTH column 0
-    GUICtrlSendMsg($g_idSetWindowList, 0x101E, 1, __Settings_Px(120)) ; column 1
-    GUICtrlSendMsg($g_idSetWindowList, 0x101E, 2, __Settings_Px(130)) ; column 2
-    Local $idAddWindow = GUICtrlCreateButton("Add as rule", __Settings_Px(24), __Settings_Px(574), __Settings_Px(100), __Settings_Px(26))
+    GUICtrlSendMsg($g_idSetWindowList, 0x101E, 0, __Settings_Px(330)) ; LVM_SETCOLUMNWIDTH column 0
+    GUICtrlSendMsg($g_idSetWindowList, 0x101E, 1, __Settings_Px(190)) ; column 1
+    GUICtrlSendMsg($g_idSetWindowList, 0x101E, 2, __Settings_Px(240)) ; column 2
+    Local $idAddWindow = GUICtrlCreateButton("Add as rule", __Settings_Px($iL), __Settings_Px(454), __Settings_Px(100), __Settings_Px(26))
     GUICtrlSetOnEvent($idAddWindow, "_Settings_OnWindowAddRule")
     GUICtrlSetTip($idAddWindow, "Add a rule for the selected window with the action chosen above (float by default)")
-    Local $idRefresh = GUICtrlCreateButton("Refresh", __Settings_Px(130), __Settings_Px(574), __Settings_Px(80), __Settings_Px(26))
+    Local $idRefresh = GUICtrlCreateButton("Refresh", __Settings_Px($iL + 106), __Settings_Px(454), __Settings_Px(80), __Settings_Px(26))
     GUICtrlSetOnEvent($idRefresh, "_Settings_OnWindowRefresh")
     GUICtrlSetTip($idRefresh, "Read the list of open windows again")
 EndFunc   ;==>_Settings_CreateRulesTab

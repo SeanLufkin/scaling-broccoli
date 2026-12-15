@@ -364,22 +364,27 @@ auto-hide re-tiles all windows to the new work area automatically.
 
 Double click the TilingWM tray icon (or right click → *Settings...*) to open
 the settings window. The TilingWM version is shown small between the buttons
-at the bottom. It has four tabs:
+at the bottom. The window is wide rather than tall, so it also fits on small
+or scaled screens; the tabs show their settings in two columns. It has four
+tabs:
 
 - **General** – gaps, re-layout delays, restore on exit, debug logging,
   log file, border colours, the monitor of new windows and *Start TilingWM
   with Windows*
 - **Layout** – layout at startup, main area share, windows in the main area,
-  the drop preview while dragging and the size of scratchpad windows; below,
-  a short explanation of the layouts and the keys that change the split, as
-  currently set in the Hotkeys tab (also before saving; "not assigned" for
-  cleared hotkeys)
+  the on-screen hint, the drop preview while dragging and the size of
+  scratchpad windows, with a short explanation of the layouts; on the right,
+  the keys that change the split, as currently set in the Hotkeys tab (also
+  before saving; "not assigned" for cleared hotkeys)
 - **Hotkeys** – the key combination of every action, shown readably
   (`Ctrl+Alt+Left`) and changed by pressing the new combination. The
+  actions are grouped (focus, swap windows, windows, layout and split,
+  manual layout, other) and the groups are spread over two columns. The
   **search field** at the top shows only the actions whose name, INI name or
   key combination contains all typed words (e.g. `float`, `manual split` or
   `ctrl+alt+f`). `Ctrl+F` jumps to the search field from every tab, `Esc`
-  clears it, `Tab` moves on to the first result. The search only hides rows:
+  clears it, `Tab` moves on to the first result; groups without a match are
+  hidden. The search only hides rows:
   *Save*, *Apply* and *Defaults* still apply to all hotkeys.
 - **Rules** – add, change, remove and reorder rules (first match wins).
   Below the rules, the list of **open windows** shows title, process and
@@ -572,7 +577,7 @@ lib/
   Core.au3            glue: events -> model -> layout -> apply, drag & drop
   Commands.au3        hotkeys and _Cmd_* command functions
   SettingsGui.au3     settings window (writes the INI, then ReloadConfig)
-  HotkeyText.au3      hotkey text <-> HotKeySet syntax (pure)
+  HotkeyText.au3      hotkey text <-> HotKeySet syntax, hotkey columns (pure)
   Tray.au3            tray icon and menu
 tests/Tests.au3       unit tests for pure functions
 ```

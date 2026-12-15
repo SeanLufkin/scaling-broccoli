@@ -52,7 +52,8 @@ summary comment describing what was implemented.
   Core (`_Core_GetParams` / `_Core_SetParams`); layout functions only ever see
   the work area and the windows of one monitor.
 - New hotkey actions: add a row to `$CFG_HOTKEY_DEFAULTS` (`Config.au3`) and
-  a `_Cmd_<Action>` function; the settings window picks it up automatically.
+  a `_Cmd_<Action>` function; the settings window picks it up automatically
+  (column 3 is the group heading; keep the rows of a group together).
 - New settings: default/range constants in `Config.au3`, loading in
   `_Config_Load`, the commented line in `_Config_DefaultText`, a field in
   `SettingsGui.au3`, and the README.

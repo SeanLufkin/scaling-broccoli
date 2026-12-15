@@ -81,6 +81,8 @@ Global $g_iScratchHeightPct = $CFG_DEFAULT_SCRATCHHEIGHT ; scratchpad window hei
 ; [i][0] = action name (resolved to the function _Cmd_<Action>)
 ; [i][1] = default key combination
 ; [i][2] = description (settings window)
+; [i][3] = group heading in the Hotkeys tab of the settings window; rows of a
+;          group must follow each other (issue #26)
 ; Modifiers: ^ = Ctrl, ! = Alt, + = Shift, # = Win
 ; Note: on many keyboard layouts (e.g. German) Ctrl+Alt is the same as AltGr.
 ; Ctrl+Alt+<key> must therefore not use keys that type a character with AltGr
@@ -88,34 +90,34 @@ Global $g_iScratchHeightPct = $CFG_DEFAULT_SCRATCHHEIGHT ; scratchpad window hei
 ; character can no longer be typed.
 ; Convention of tiling window managers: modifier + arrow moves the focus,
 ; modifier + Shift + arrow moves the window.
-Global Const $CFG_HOTKEY_DEFAULTS[27][3] = [ _
-        ["FocusLeft", "^!{LEFT}", "Focus window to the left"], _
-        ["FocusRight", "^!{RIGHT}", "Focus window to the right"], _
-        ["FocusUp", "^!{UP}", "Focus window above"], _
-        ["FocusDown", "^!{DOWN}", "Focus window below"], _
-        ["MoveLeft", "^!+{LEFT}", "Swap with window to the left"], _
-        ["MoveRight", "^!+{RIGHT}", "Swap with window to the right"], _
-        ["MoveUp", "^!+{UP}", "Swap with window above"], _
-        ["MoveDown", "^!+{DOWN}", "Swap with window below"], _
-        ["ToggleFloat", "^!f", "Toggle floating"], _
-        ["ToggleScratchpad", "^!s", "Show / hide the scratchpad"], _
-        ["MoveToScratchpad", "^!+s", "Move window to the scratchpad"], _
-        ["NextLayout", "^!l", "Next layout"], _
-        ["PrevLayout", "^!+l", "Previous layout"], _
-        ["ShrinkMaster", "^!,", "Smaller main area"], _
-        ["GrowMaster", "^!.", "Larger main area"], _
-        ["DecMasters", "^!+,", "Fewer windows in the main area"], _
-        ["IncMasters", "^!+.", "More windows in the main area"], _
-        ["ResetLayout", "^!{BACKSPACE}", "Reset the layout split"], _
-        ["PreselectRight", "^!h", "Manual: next window to the right"], _
-        ["PreselectDown", "^!v", "Manual: next window below"], _
-        ["CancelPreselect", "^!{ESC}", "Manual: cancel preselection"], _
-        ["MoveToPreselection", "^!p", "Manual: move window to preselection"], _
-        ["ToggleSplit", "^!t", "Manual: toggle split direction"], _
-        ["Retile", "^!r", "Rescan and re-tile"], _
-        ["TogglePause", "^!+p", "Pause / resume tiling"], _
-        ["DumpState", "^!d", "Write state to the log"], _
-        ["Quit", "^!+q", "Quit TilingWM"]]
+Global Const $CFG_HOTKEY_DEFAULTS[27][4] = [ _
+        ["FocusLeft", "^!{LEFT}", "Focus window to the left", "Focus"], _
+        ["FocusRight", "^!{RIGHT}", "Focus window to the right", "Focus"], _
+        ["FocusUp", "^!{UP}", "Focus window above", "Focus"], _
+        ["FocusDown", "^!{DOWN}", "Focus window below", "Focus"], _
+        ["MoveLeft", "^!+{LEFT}", "Swap with window to the left", "Swap windows"], _
+        ["MoveRight", "^!+{RIGHT}", "Swap with window to the right", "Swap windows"], _
+        ["MoveUp", "^!+{UP}", "Swap with window above", "Swap windows"], _
+        ["MoveDown", "^!+{DOWN}", "Swap with window below", "Swap windows"], _
+        ["ToggleFloat", "^!f", "Toggle floating", "Windows"], _
+        ["ToggleScratchpad", "^!s", "Show / hide the scratchpad", "Windows"], _
+        ["MoveToScratchpad", "^!+s", "Move window to the scratchpad", "Windows"], _
+        ["NextLayout", "^!l", "Next layout", "Layout and split"], _
+        ["PrevLayout", "^!+l", "Previous layout", "Layout and split"], _
+        ["ShrinkMaster", "^!,", "Smaller main area", "Layout and split"], _
+        ["GrowMaster", "^!.", "Larger main area", "Layout and split"], _
+        ["DecMasters", "^!+,", "Fewer windows in the main area", "Layout and split"], _
+        ["IncMasters", "^!+.", "More windows in the main area", "Layout and split"], _
+        ["ResetLayout", "^!{BACKSPACE}", "Reset the layout split", "Layout and split"], _
+        ["PreselectRight", "^!h", "Manual: next window to the right", "Manual layout"], _
+        ["PreselectDown", "^!v", "Manual: next window below", "Manual layout"], _
+        ["CancelPreselect", "^!{ESC}", "Manual: cancel preselection", "Manual layout"], _
+        ["MoveToPreselection", "^!p", "Manual: move window to preselection", "Manual layout"], _
+        ["ToggleSplit", "^!t", "Manual: toggle split direction", "Manual layout"], _
+        ["Retile", "^!r", "Rescan and re-tile", "Other"], _
+        ["TogglePause", "^!+p", "Pause / resume tiling", "Other"], _
+        ["DumpState", "^!d", "Write state to the log", "Other"], _
+        ["Quit", "^!+q", "Quit TilingWM", "Other"]]
 ; Current hotkeys, same layout; column 1 is overwritten by the INI file.
 Global $g_aHotkeys = $CFG_HOTKEY_DEFAULTS
 

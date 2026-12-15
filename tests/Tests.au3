@@ -48,6 +48,7 @@ _Test_Manual()
 _Test_HotkeyText()
 _Test_HotkeyDuplicates()
 _Test_HotkeySearch()
+_Test_HotkeyColumns()
 _Test_Autostart()
 _Test_Drop()
 _Test_Osd()
@@ -1108,3 +1109,41 @@ Func _Test_Scratchpad()
     $s = _Osd_ScratchpadText(3)
     _Assert($s = "Scratchpad: 3 windows", "osd text scratchpad 3 (got '" & $s & "')")
 EndFunc   ;==>_Test_Scratchpad
+
+; Hotkey groups in two columns of the settings window (issue #26).
+Func _HotkeyGroups($sGroups)
+    Local $aSplit = StringSplit($sGroups, ",", 2)
+    Local $a[UBound($aSplit)][4]
+    For $i = 0 To UBound($aSplit) - 1
+        $a[$i][3] = $aSplit[$i]
+    Next
+    Return $a
+EndFunc   ;==>_HotkeyGroups
+
+Func _Test_HotkeyColumns()
+    Local $a = _HotkeyGroups("A,A,B,B")
+    Local $i = _Hotkey_SecondColumnStart($a, 20, 20)
+    _Assert($i = 2, "hotkey columns: two equal groups split in the middle (got " & $i & ")")
+    $a = _HotkeyGroups("A,A,A,A")
+    $i = _Hotkey_SecondColumnStart($a, 20, 20)
+    _Assert($i = 4, "hotkey columns: one group stays in one column (got " & $i & ")")
+    $a = _HotkeyGroups("A,B,B,B,C")
+    $i = _Hotkey_SecondColumnStart($a, 20, 20)
+    _Assert($i = 1 Or $i = 4, "hotkey columns: groups are not split (got " & $i & ")")
+    $a = _HotkeyGroups("A,A,A,A,B,C")
+    $i = _Hotkey_SecondColumnStart($a, 20, 20)
+    _Assert($i = 4, "hotkey columns: balanced heights (got " & $i & ")")
+    $i = _Hotkey_GroupCount($a, 0, 6)
+    _Assert($i = 3, "hotkey group count (got " & $i & ")")
+    $i = _Hotkey_GroupCount($a, 4, 6)
+    _Assert($i = 2, "hotkey group count of the second column (got " & $i & ")")
+    ; Default table: every row has a group and the rows of a group follow each other.
+    Local $sSeen = "|", $sGroup
+    For $i = 0 To UBound($CFG_HOTKEY_DEFAULTS) - 1
+        $sGroup = $CFG_HOTKEY_DEFAULTS[$i][3]
+        _Assert($sGroup <> "", "default hotkey " & $CFG_HOTKEY_DEFAULTS[$i][0] & " has a group")
+        If $i > 0 And $sGroup = $CFG_HOTKEY_DEFAULTS[$i - 1][3] Then ContinueLoop
+        _Assert(Not StringInStr($sSeen, "|" & $sGroup & "|"), "hotkey group " & $sGroup & " is in one piece (row " & $i & ")")
+        $sSeen &= $sGroup & "|"
+    Next
+EndFunc   ;==>_Test_HotkeyColumns

@@ -237,3 +237,38 @@ Func _Hotkey_MatchesSearch($sSearch, $sAction, $sName, $sHotkey)
     Next
     Return True
 EndFunc   ;==>_Hotkey_MatchesSearch
+
+; -----------------------------------------------------------------------------
+; Splits the hotkey groups of the settings window into two columns of about
+; the same height (issue #26). $aHotkeys has the layout of
+; $CFG_HOTKEY_DEFAULTS; column 3 is the group, rows of a group follow each
+; other. A group is never split. Every row is $iRowHeight high, every group
+; heading $iHeadHeight. Returns the first row of the second column (the
+; number of rows if everything fits in one column, i.e. one group or none).
+; -----------------------------------------------------------------------------
+Func _Hotkey_SecondColumnStart($aHotkeys, $iRowHeight, $iHeadHeight)
+    Local $iRows = UBound($aHotkeys)
+    If $iRows = 0 Then Return 0
+    Local $iTotal = $iRows * $iRowHeight + _Hotkey_GroupCount($aHotkeys, 0, $iRows) * $iHeadHeight
+    Local $iBest = $iRows, $iBestHeight = $iTotal, $iLeft, $iHeight
+    For $i = 1 To $iRows - 1
+        If $aHotkeys[$i][3] = $aHotkeys[$i - 1][3] Then ContinueLoop ; not the start of a group
+        $iLeft = $i * $iRowHeight + _Hotkey_GroupCount($aHotkeys, 0, $i) * $iHeadHeight
+        $iHeight = ($iLeft > $iTotal - $iLeft ? $iLeft : $iTotal - $iLeft)
+        ; "<=": on a tie the left column gets more (reads top to bottom first).
+        If $iHeight <= $iBestHeight Then
+            $iBest = $i
+            $iBestHeight = $iHeight
+        EndIf
+    Next
+    Return $iBest
+EndFunc   ;==>_Hotkey_SecondColumnStart
+
+; Number of groups that start in rows $iFrom .. $iTo - 1.
+Func _Hotkey_GroupCount($aHotkeys, $iFrom, $iTo)
+    Local $iCount = 0
+    For $i = $iFrom To $iTo - 1
+        If $i = $iFrom Or $aHotkeys[$i][3] <> $aHotkeys[$i - 1][3] Then $iCount += 1
+    Next
+    Return $iCount
+EndFunc   ;==>_Hotkey_GroupCount
