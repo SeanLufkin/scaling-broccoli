@@ -29,9 +29,8 @@
 ;              Maximized)
 ;   Scratchpad (issue #24, only for State "scratchpad"): ScratchSeq (number in
 ;              the order the windows were moved to the scratchpad),
-;              HasScratchRect, ScratchX/Y/W/H and ScratchMonitor (visible
-;              frame when it was hidden the last time), ScratchMargins
-;              (invisible border widths, read while the window was visible)
+;              ScratchMargins (invisible border widths, read while the
+;              window was visible)
 ;
 ; This file contains no Win32 calls except reading the current placement in
 ; _Model_SaveGeometry() and IsWindow in _Model_PruneDead().
@@ -142,12 +141,6 @@ Func _Model_Add($hWnd, $sProcess, $sClass, $sTitle)
     $oRec.Item("Fullscreen") = False
     ; Scratchpad (issue #24)
     $oRec.Item("ScratchSeq") = 0
-    $oRec.Item("HasScratchRect") = False
-    $oRec.Item("ScratchX") = 0
-    $oRec.Item("ScratchY") = 0
-    $oRec.Item("ScratchW") = 0
-    $oRec.Item("ScratchH") = 0
-    $oRec.Item("ScratchMonitor") = ""
     $oRec.Item("ScratchMargins") = 0
 
     $g_oWindows.Add($sKey, $oRec)

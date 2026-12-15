@@ -8,47 +8,24 @@
 ; Apply.au3.
 ; =============================================================================
 
-; Size of a scratchpad window the first time it is shown, as a share of the
-; work area (afterwards it keeps the size the user gave it).
+; Size of a shown scratchpad window as a share of the work area.
 Global Const $SCRATCH_DEFAULT_WIDTH = 0.5
 Global Const $SCRATCH_DEFAULT_HEIGHT = 0.6
 
 ; -----------------------------------------------------------------------------
 ; Visible rectangle [x, y, w, h] of a scratchpad window that is shown on the
-; work area $aArea ([x, y, w, h]).
-;   $aSaved        rectangle the window had when it was hidden the last time,
-;                  or anything that is not an array (= never shown before)
-;   $bSameMonitor  True if $aSaved is on the monitor of $aArea
-; Never shown: centred, $SCRATCH_DEFAULT_WIDTH x $SCRATCH_DEFAULT_HEIGHT of the
-; work area. Shown before on the same monitor and still inside the work area:
-; exactly where it was. Otherwise (other monitor, work area changed, partly
-; outside): its last size, at most the work area, centred.
+; work area $aArea ([x, y, w, h]): always centred, $SCRATCH_DEFAULT_WIDTH x
+; $SCRATCH_DEFAULT_HEIGHT of the work area. Its last position and size are
+; deliberately not remembered.
 ; -----------------------------------------------------------------------------
-Func _Scratch_CalcRect($aArea, $aSaved, $bSameMonitor)
+Func _Scratch_CalcRect($aArea)
     Local $aRect[4]
-    If Not IsArray($aSaved) Or UBound($aSaved) < 4 Or $aSaved[2] <= 0 Or $aSaved[3] <= 0 Then
-        $aRect[2] = Round($aArea[2] * $SCRATCH_DEFAULT_WIDTH)
-        $aRect[3] = Round($aArea[3] * $SCRATCH_DEFAULT_HEIGHT)
-    ElseIf $bSameMonitor And _Scratch_IsInside($aSaved, $aArea) Then
-        $aRect[0] = $aSaved[0]
-        $aRect[1] = $aSaved[1]
-        $aRect[2] = $aSaved[2]
-        $aRect[3] = $aSaved[3]
-        Return $aRect
-    Else
-        $aRect[2] = ($aSaved[2] < $aArea[2] ? $aSaved[2] : $aArea[2])
-        $aRect[3] = ($aSaved[3] < $aArea[3] ? $aSaved[3] : $aArea[3])
-    EndIf
+    $aRect[2] = Round($aArea[2] * $SCRATCH_DEFAULT_WIDTH)
+    $aRect[3] = Round($aArea[3] * $SCRATCH_DEFAULT_HEIGHT)
     $aRect[0] = $aArea[0] + Floor(($aArea[2] - $aRect[2]) / 2)
     $aRect[1] = $aArea[1] + Floor(($aArea[3] - $aRect[3]) / 2)
     Return $aRect
 EndFunc   ;==>_Scratch_CalcRect
-
-; True if rectangle $aRect lies completely inside rectangle $aArea.
-Func _Scratch_IsInside($aRect, $aArea)
-    Return $aRect[0] >= $aArea[0] And $aRect[1] >= $aArea[1] And _
-            $aRect[0] + $aRect[2] <= $aArea[0] + $aArea[2] And $aRect[1] + $aRect[3] <= $aArea[1] + $aArea[3]
-EndFunc   ;==>_Scratch_IsInside
 
 ; -----------------------------------------------------------------------------
 ; Which hidden scratchpad window is shown next (cycling, as in i3). Every

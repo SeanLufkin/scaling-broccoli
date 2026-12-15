@@ -255,9 +255,9 @@ demand, floating in front of the tiles:
   (after the last one it starts again with the first).
 - If a scratchpad window is shown but not active (e.g. you clicked a tile),
   `Ctrl+Alt+S` brings it to the front first; the next press hides it.
-- The first time a window is shown it gets half the width and 60 % of the
-  height of the work area. After that it keeps the size and position you give
-  it; on another monitor it keeps its size and is centred.
+- A scratchpad window is always shown in the same size: half the width and
+  60 % of the height of the work area. A size or position you give it is not
+  kept; the next time it is centred again.
 - `Ctrl+Alt+F` on a shown scratchpad window tiles it again, which takes it
   out of the scratchpad. A scratchpad window that is closed leaves the
   scratchpad.

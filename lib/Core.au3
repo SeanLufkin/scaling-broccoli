@@ -1768,8 +1768,6 @@ Func _Core_MoveToScratchpad($hWnd)
     $g_iScratchSeq += 1
     _Model_SetState($hWnd, $STATE_SCRATCHPAD, $SOURCE_MANUAL) ; leaves the order
     _Model_Set($hWnd, "ScratchSeq", $g_iScratchSeq)
-    ; The first time it is shown it gets the default size (not its tile).
-    _Model_Set($hWnd, "HasScratchRect", False)
     _Model_Set($hWnd, "ScratchMargins", _Apply_GetFrameMargins($hWnd))
     _Apply_HideWindow($hWnd)
     _LogInfo("Moved to the scratchpad (#" & $g_iScratchSeq & "): " & _Core_Describe($hWnd))
@@ -1822,43 +1820,29 @@ Func _Core_ScratchpadCount()
     Return $iCount
 EndFunc   ;==>_Core_ScratchpadCount
 
-; Hides a shown scratchpad window and remembers where it was, so it comes back
-; there (see _Scratch_CalcRect).
+; Hides a shown scratchpad window. Its position is not remembered: it is
+; always shown centred in the default size (see _Scratch_CalcRect).
 Func _Core_HideScratchpadWindow($hWnd)
     If _Model_Key($hWnd) = $g_sScratchActivateKey Then $g_sScratchActivateKey = ""
+    ; The invisible border widths can only be read while it is visible (they
+    ; change with the scaling of the monitor).
     If _Filter_IsPresent($hWnd) And Not _Core_IsMaximizedOrFullscreen($hWnd) Then
-        Local $aFrame = _W32_GetExtendedFrameBounds($hWnd)
-        If @error Then $aFrame = _W32_GetWindowRect($hWnd)
-        If IsArray($aFrame) And $aFrame[2] > 0 And $aFrame[3] > 0 Then
-            _Model_Set($hWnd, "ScratchX", $aFrame[0])
-            _Model_Set($hWnd, "ScratchY", $aFrame[1])
-            _Model_Set($hWnd, "ScratchW", $aFrame[2])
-            _Model_Set($hWnd, "ScratchH", $aFrame[3])
-            _Model_Set($hWnd, "ScratchMonitor", _Core_CurrentMonitorId($hWnd))
-            _Model_Set($hWnd, "HasScratchRect", True)
-            _Model_Set($hWnd, "ScratchMargins", _Apply_GetFrameMargins($hWnd))
-        EndIf
+        _Model_Set($hWnd, "ScratchMargins", _Apply_GetFrameMargins($hWnd))
     EndIf
     _Apply_HideWindow($hWnd)
     _LogInfo("Scratchpad window hidden: " & _Core_Describe($hWnd))
 EndFunc   ;==>_Core_HideScratchpadWindow
 
 ; -----------------------------------------------------------------------------
-; Shows scratchpad window $hWnd as a floating window on monitor $sMonitor
-; (where it was, or centred, see _Scratch_CalcRect). With $bActivate it gets
+; Shows scratchpad window $hWnd as a floating window on monitor $sMonitor,
+; centred in the default size (see _Scratch_CalcRect). With $bActivate it gets
 ; the focus as soon as it is visible (the show is asynchronous).
 ; -----------------------------------------------------------------------------
 Func _Core_ShowScratchpadWindow($hWnd, $sMonitor, $bActivate)
     Local $iMonitor = _WorkArea_IndexOfId($sMonitor)
     If $iMonitor < 0 Then $iMonitor = 0
     $sMonitor = _WorkArea_GetId($iMonitor)
-    Local $aSaved = 0
-    If _Model_Get($hWnd, "HasScratchRect", False) Then
-        Local $aRect[4] = [_Model_Get($hWnd, "ScratchX"), _Model_Get($hWnd, "ScratchY"), _
-                _Model_Get($hWnd, "ScratchW"), _Model_Get($hWnd, "ScratchH")]
-        $aSaved = $aRect
-    EndIf
-    Local $aTarget = _Scratch_CalcRect(_WorkArea_Get($iMonitor), $aSaved, _Model_Get($hWnd, "ScratchMonitor") = $sMonitor)
+    Local $aTarget = _Scratch_CalcRect(_WorkArea_Get($iMonitor))
     ; Visible on another virtual desktop: hide it first, so it is shown again
     ; (on which desktop Windows shows it is up to Windows).
     If _W32_IsWindowVisible($hWnd) And _W32_IsCloaked($hWnd) Then _Apply_HideWindow($hWnd)
@@ -1875,12 +1859,11 @@ EndFunc   ;==>_Core_ShowScratchpadWindow
 ; They stay in the scratchpad.
 Func _Core_ShowAllScratchpad()
     If Not IsObj($g_oWindows) Then Return
-    Local $aKeys = _Model_Keys(), $hWnd, $sMonitor
+    Local $aKeys = _Model_Keys(), $hWnd
+    Local $sMonitor = _Core_CommandMonitor(0) ; monitor under the mouse
     For $sKey In $aKeys
         $hWnd = _Model_KeyToHwnd($sKey)
         If Not _Model_IsScratchpad($hWnd) Or Not _W32_IsWindow($hWnd) Or _W32_IsWindowVisible($hWnd) Then ContinueLoop
-        $sMonitor = _Model_Get($hWnd, "ScratchMonitor")
-        If $sMonitor = "" Then $sMonitor = _Core_CommandMonitor(0) ; monitor under the mouse
         _Core_ShowScratchpadWindow($hWnd, $sMonitor, False)
     Next
 EndFunc   ;==>_Core_ShowAllScratchpad
