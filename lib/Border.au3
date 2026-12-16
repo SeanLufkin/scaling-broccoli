@@ -24,6 +24,10 @@
 ; translucent filled rectangle over the half of a window where the next new
 ; window will go in the manual layout.
 ;
+; The frame window also marks an empty monitor that the next new window
+; will open on (issue #28): a ring inside the monitor's work area, shown only
+; while no managed window is active.
+;
 ; A third one, the drop preview (issue #10), highlights the tile, half or
 ; work area where a dragged window would go if released now. It is topmost,
 ; so the dragged window cannot cover it.
@@ -70,6 +74,16 @@ Func _Border_CalcFrame($aRect, $iWidth, $iRadius)
     $aFrame[5] = 2 * $iRadius
     Return $aFrame
 EndFunc   ;==>_Border_CalcFrame
+
+; -----------------------------------------------------------------------------
+; Frame window for marking a whole area [x, y, w, h] (the work area of an
+; empty monitor, issue #28): the ring lies INSIDE the area, with square
+; corners. Same result format as _Border_CalcFrame. Pure function.
+; -----------------------------------------------------------------------------
+Func _Border_CalcAreaFrame($aArea, $iWidth)
+    Local $aInner[4] = [$aArea[0] + $iWidth, $aArea[1] + $iWidth, $aArea[2] - 2 * $iWidth, $aArea[3] - 2 * $iWidth]
+    Return _Border_CalcFrame($aInner, $iWidth, 0)
+EndFunc   ;==>_Border_CalcAreaFrame
 
 ; -----------------------------------------------------------------------------
 ; Preselection marker for a window frame [x, y, w, h]: the half on $sSide
@@ -150,16 +164,28 @@ EndFunc   ;==>_Border_Init
 ; $iRgb = colour (0xRRGGBB), $iWidth = thickness in pixels (>= 1).
 ; -----------------------------------------------------------------------------
 Func _Border_Show($hTarget, $aRect, $iWidth, $iRgb)
+    Local $iRadius = _Border_GetCornerRadius($hTarget)
+    Return __Border_ShowFrame(_Border_CalcFrame($aRect, $iWidth, $iRadius), $iWidth, $iRadius, $iRgb, __Border_InsertAfter($hTarget))
+EndFunc   ;==>_Border_Show
+
+; -----------------------------------------------------------------------------
+; Shows the frame inside the area $aArea [x, y, w, h] (work area of an empty
+; monitor, issue #28), above all normal windows. Uses the same window as the
+; frame of the active window: the two are never shown at the same time.
+; -----------------------------------------------------------------------------
+Func _Border_ShowArea($aArea, $iWidth, $iRgb)
+    Return __Border_ShowFrame(_Border_CalcAreaFrame($aArea, $iWidth), $iWidth, 0, $iRgb, 0)
+EndFunc   ;==>_Border_ShowArea
+
+; Places the frame window at $aFrame (see _Border_CalcFrame) after
+; $hInsertAfter in the Z-order (0 = HWND_TOP) and cuts it to a ring.
+Func __Border_ShowFrame($aFrame, $iWidth, $iRadius, $iRgb, $hInsertAfter)
     If Not _Border_Init() Then Return False
     If $iRgb <> $g_iBorderColor Then
         GUISetBkColor($iRgb, $g_hBorderWin)
         $g_iBorderColor = $iRgb
     EndIf
 
-    Local $iRadius = _Border_GetCornerRadius($hTarget)
-    Local $aFrame = _Border_CalcFrame($aRect, $iWidth, $iRadius)
-
-    Local $hInsertAfter = __Border_InsertAfter($hTarget)
     DllCall("user32.dll", "bool", "SetWindowPos", "hwnd", $g_hBorderWin, "hwnd", $hInsertAfter, _
             "int", $aFrame[0], "int", $aFrame[1], "int", $aFrame[2], "int", $aFrame[3], "uint", $BORDER_SWP_FLAGS)
 
@@ -170,7 +196,7 @@ Func _Border_Show($hTarget, $aRect, $iWidth, $iRgb)
     EndIf
     $g_bBorderVisible = True
     Return True
-EndFunc   ;==>_Border_Show
+EndFunc   ;==>__Border_ShowFrame
 
 ; Window after which an overlay goes so that it lies directly above $hTarget
 ; in the Z-order: the window in front of the target, skipping TilingWM's own

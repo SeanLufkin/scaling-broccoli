@@ -435,7 +435,8 @@ Func _Config_DefaultText()
     $s &= "; 1 = move all tiled windows back to their original position when TilingWM exits." & @CRLF
     $s &= "RestoreOnExit=0" & @CRLF
     $s &= "; Monitor for windows that open while TilingWM runs: focused = the monitor of the" & @CRLF
-    $s &= "; last active tiled window, application = where the application opens them." & @CRLF
+    $s &= "; last active tiled window (or the empty monitor chosen with the focus hotkeys or a" & @CRLF
+    $s &= "; click on its desktop), application = where the application opens them." & @CRLF
     $s &= "NewWindowMonitor=" & $CFG_DEFAULT_NEWWINDOWMONITOR & @CRLF
     $s &= "; 1 = write detailed DEBUG messages." & @CRLF
     $s &= "Debug=0" & @CRLF

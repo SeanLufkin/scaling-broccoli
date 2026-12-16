@@ -74,6 +74,18 @@ Global Const $CORE_DROP_RGB = 0x3B82F6   ; drop preview colour when the active b
 Global $g_sFocusKey = ""
 Global $g_sPrevFocusKey = ""
 
+; --- Chosen empty monitor (issue #28) -------------------------------------------
+; An empty monitor (no tiles) chosen with a focus hotkey or a click on its
+; desktop: the next new tiled window opens there. Id of the monitor, "" = none.
+; Only with NewWindowMonitor=focused and while the tiling is not paused.
+Global $g_sTargetMonitor = ""
+Global $g_bTargetByHotkey = False ; chosen by a focus hotkey (not by a click)
+Global $g_hTargetTimer = 0        ; when it was chosen
+; The focus hotkey activates the desktop itself; the desktop activation that
+; follows must not be taken for a click (the mouse may be anywhere).
+Global Const $CORE_TARGET_HOTKEY_GRACE_MS = 1000
+Global Const $CORE_TARGET_MIN_FRAME = 4 ; frame width if the active window frame is off
+
 ; Window currently dragged by the user (or 0). A record's "Dragging" flag only
 ; counts while it matches this handle; see _Core_IsBeingDragged().
 Global $g_hDragWnd = 0
@@ -328,6 +340,7 @@ Func _Core_SetPaused($bPaused)
             _LogInfo("Preselection cancelled (tiling paused).")
         EndIf
         _Core_CancelDrag()
+        _Core_ClearTargetMonitor("tiling paused")
         $g_bPaused = True
         $g_bLayoutPending = False
         $g_bRecheckPending = False
@@ -496,11 +509,13 @@ Func _Core_HandleEvent($iType, $hWnd)
             If Not _Model_Has($hWnd) And _Core_TryManage($hWnd, True) Then _Core_RequestLayout()
             If $iType = $EVT_WINDOW_ACTIVATED Then
                 _Core_TrackFocus()
+                _Core_TargetOnForeground()
                 _Core_UpdateFocusBorder()
             EndIf
 
         Case $EVT_FOREGROUND_CHANGED
             _Core_TrackFocus()
+            _Core_TargetOnForeground()
             _Core_UpdateFocusBorder()
     EndSwitch
 EndFunc   ;==>_Core_HandleEvent
@@ -772,6 +787,9 @@ Func _Core_Relayout()
                 _Layout_GetName($g_iLayoutIndex) & "'.")
     Next
     If $g_iLastTileCount = 0 Then _LogDebug("Relayout: no tiled windows.")
+    ; The chosen empty monitor is not empty any more (e.g. a window was moved there).
+    Local $iTargetMonitor = _Core_TargetMonitorIndex()
+    If $iTargetMonitor >= 0 And _Core_MonitorTileCount($iTargetMonitor) > 0 Then _Core_ClearTargetMonitor("it has windows now")
 
     ; A window dropped out of the tiling -> the others can use its space.
     If $bRetry Then _Core_RequestLayout()
@@ -958,9 +976,21 @@ EndFunc   ;==>_Core_ManualPeekTarget
 ; usually becomes active before it is tiled; it is not tiled yet then, so
 ; $g_sFocusKey is still the window that was active before it. If no tiled
 ; window was active yet, the application's choice is kept.
+; A chosen empty monitor (issue #28) comes first and is used up by the window.
 ; -----------------------------------------------------------------------------
 Func _Core_FollowFocusMonitor($hWnd)
     If $g_sNewWindowMonitor <> $CFG_NEWWINDOW_FOCUSED Then Return
+    Local $iTargetMonitor = _Core_TargetMonitorIndex()
+    If $iTargetMonitor >= 0 Then
+        Local $sTarget = _WorkArea_GetId($iTargetMonitor), $sFrom = _Model_Get($hWnd, "Monitor")
+        _Core_ClearTargetMonitor("a new window opens there")
+        If $sTarget = $sFrom Then Return
+        _Model_Set($hWnd, "Monitor", $sTarget)
+        _LogInfo("New window opened on " & $sFrom & ", moved to the chosen empty monitor " & $sTarget & ": " & _Core_Describe($hWnd))
+        $g_bRecheckPending = True
+        $g_hRecheckTimer = TimerInit()
+        Return
+    EndIf
     Local $aKeys[2] = [$g_sFocusKey, $g_sPrevFocusKey], $hFocus, $sMonitor = ""
     For $i = 0 To 1
         If $aKeys[$i] = "" Or $aKeys[$i] = _Model_Key($hWnd) Then ContinueLoop
@@ -1619,21 +1649,8 @@ Func _Core_FindDirectionalTarget($iSource, $sDirection, ByRef $iMonitor, $bStopA
     $iMonitor = $iNextMonitor
     If $iMonitor < 0 Then Return -1
 
-    ; Tiles of the neighbouring monitor.
-    Local $aRects[$g_iLastTileCount][4], $aIndex[$g_iLastTileCount], $iCount = 0
-    For $i = 0 To $g_iLastTileCount - 1
-        If $g_aLastTiles[$i][5] <> $iMonitor Then ContinueLoop
-        For $j = 0 To 3
-            $aRects[$iCount][$j] = $g_aLastTiles[$i][$j + 1]
-        Next
-        $aIndex[$iCount] = $i
-        $iCount += 1
-    Next
-    If $iCount = 0 Then Return -1
     Local $aSource[4] = [$g_aLastTiles[$iSource][1], $g_aLastTiles[$iSource][2], $g_aLastTiles[$iSource][3], $g_aLastTiles[$iSource][4]]
-    Local $iEntry = _Layout_FindEntryTile($aRects, $iCount, $aSource, $sDirection)
-    If $iEntry < 0 Then Return -1
-    Return $aIndex[$iEntry]
+    Return _Core_FindEntryTileOn($iMonitor, $aSource, $sDirection)
 EndFunc   ;==>_Core_FindDirectionalTarget
 
 ; Number of tiles on a monitor in the last layout pass.
@@ -1671,13 +1688,31 @@ EndFunc   ;==>_Core_FindTileIndex
 ; neighbour is found geometrically from the last layout pass, so it works
 ; with every layout and continues on the neighbouring monitor. If the active
 ; window has no tile (floating, unmanaged, desktop), the first tile is focused.
+; With NewWindowMonitor=focused, the focus also stops at an empty monitor
+; (issue #28): the desktop is activated and the monitor is chosen for the next
+; new window. From there the focus goes on to the neighbouring monitor.
 ; -----------------------------------------------------------------------------
 Func _Core_FocusDirection($hActive, $sDirection)
-    If $g_iLastTileCount = 0 Then Return
-    Local $iSource = _Core_FindTileIndex($hActive)
-    Local $iTarget = 0, $iMonitor = -1
-    If $iSource >= 0 Then $iTarget = _Core_FindDirectionalTarget($iSource, $sDirection, $iMonitor)
+    Local $bStopAtEmpty = _Core_TargetEnabled()
+    Local $iSource = _Core_FindTileIndex($hActive), $iFromMonitor = _Core_TargetMonitorIndex()
+    Local $iTarget = -1, $iMonitor = -1
+    If $iSource >= 0 Then
+        $iTarget = _Core_FindDirectionalTarget($iSource, $sDirection, $iMonitor, $bStopAtEmpty)
+    ElseIf $iFromMonitor >= 0 Then
+        $iTarget = _Core_FindTargetFromMonitor($iFromMonitor, $sDirection, $iMonitor)
+    ElseIf $g_iLastTileCount > 0 Then
+        $iTarget = 0
+    ElseIf $bStopAtEmpty Then
+        ; No tiles at all: go on from the monitor under the mouse.
+        $iTarget = _Core_FindTargetFromMonitor(_WorkArea_IndexOfId(_Core_CommandMonitor(0)), $sDirection, $iMonitor)
+    Else
+        Return
+    EndIf
     If $iTarget < 0 Then
+        If $bStopAtEmpty And $iMonitor >= 0 And _Core_MonitorTileCount($iMonitor) = 0 Then
+            _Core_FocusEmptyMonitor($iMonitor)
+            Return
+        EndIf
         _LogDebug("Focus " & $sDirection & ": no window in that direction.")
         Return
     EndIf
@@ -1689,6 +1724,135 @@ Func _Core_FocusDirection($hActive, $sDirection)
     ; hotkey press gives this process the right to change the foreground.
     WinActivate($hTarget)
 EndFunc   ;==>_Core_FocusDirection
+
+; -----------------------------------------------------------------------------
+; Target of a focus hotkey from a monitor without an active tile (the chosen
+; empty monitor, issue #28): the entry tile of the neighbouring monitor.
+;   Returns   the tile index, or -1 (no monitor there, or it is empty)
+;   $iMonitor the neighbouring monitor, or -1
+; -----------------------------------------------------------------------------
+Func _Core_FindTargetFromMonitor($iFromMonitor, $sDirection, ByRef $iMonitor)
+    $iMonitor = -1
+    If $iFromMonitor < 0 Then Return -1
+    Local $aMonitorRects = _WorkArea_MonitorRects()
+    $iMonitor = _Layout_FindNeighbor($aMonitorRects, _WorkArea_Count(), $iFromMonitor, $sDirection)
+    If $iMonitor < 0 Then Return -1
+    Local $aSource[4] = [$aMonitorRects[$iFromMonitor][0], $aMonitorRects[$iFromMonitor][1], _
+            $aMonitorRects[$iFromMonitor][2], $aMonitorRects[$iFromMonitor][3]]
+    Return _Core_FindEntryTileOn($iMonitor, $aSource, $sDirection)
+EndFunc   ;==>_Core_FindTargetFromMonitor
+
+; Tile through which one enters monitor $iMonitor coming from $aSource
+; [x, y, w, h] in a direction (see _Layout_FindEntryTile), or -1 if the
+; monitor has no tiles.
+Func _Core_FindEntryTileOn($iMonitor, $aSource, $sDirection)
+    Local $aRects[_Layout_Max(1, $g_iLastTileCount)][4], $aIndex[_Layout_Max(1, $g_iLastTileCount)], $iCount = 0
+    For $i = 0 To $g_iLastTileCount - 1
+        If $g_aLastTiles[$i][5] <> $iMonitor Then ContinueLoop
+        For $j = 0 To 3
+            $aRects[$iCount][$j] = $g_aLastTiles[$i][$j + 1]
+        Next
+        $aIndex[$iCount] = $i
+        $iCount += 1
+    Next
+    If $iCount = 0 Then Return -1
+    Local $iEntry = _Layout_FindEntryTile($aRects, $iCount, $aSource, $sDirection)
+    If $iEntry < 0 Then Return -1
+    Return $aIndex[$iEntry]
+EndFunc   ;==>_Core_FindEntryTileOn
+
+; =============================================================================
+; Chosen empty monitor (issue #28)
+; =============================================================================
+
+; The feature only works with NewWindowMonitor=focused and while not paused.
+Func _Core_TargetEnabled()
+    Return $g_sNewWindowMonitor = $CFG_NEWWINDOW_FOCUSED And Not $g_bPaused
+EndFunc   ;==>_Core_TargetEnabled
+
+; Index of the chosen empty monitor, or -1. Releases the choice if the
+; feature was switched off or the monitor is not connected any more.
+Func _Core_TargetMonitorIndex()
+    If $g_sTargetMonitor = "" Then Return -1
+    If Not _Core_TargetEnabled() Then
+        _Core_ClearTargetMonitor("new windows do not follow the active monitor, or tiling is paused")
+        Return -1
+    EndIf
+    Local $iMonitor = _WorkArea_IndexOfId($g_sTargetMonitor)
+    If $iMonitor < 0 Then _Core_ClearTargetMonitor("the monitor is not connected")
+    Return $iMonitor
+EndFunc   ;==>_Core_TargetMonitorIndex
+
+; Chooses monitor $iMonitor for the next new window and shows its frame.
+Func _Core_SetTargetMonitor($iMonitor, $bByHotkey)
+    Local $sMonitor = _WorkArea_GetId($iMonitor)
+    If $sMonitor = "" Then Return False
+    $g_bTargetByHotkey = $bByHotkey
+    $g_hTargetTimer = TimerInit()
+    $g_bBorderOverlayDirty = True
+    If $sMonitor = $g_sTargetMonitor Then Return True
+    $g_sTargetMonitor = $sMonitor
+    _LogInfo("Empty monitor " & $iMonitor & " (" & $sMonitor & ") chosen " & ($bByHotkey ? "with the focus hotkey" : "by a click on the desktop") & _
+            ": the next new window opens there.")
+    Return True
+EndFunc   ;==>_Core_SetTargetMonitor
+
+; Releases the chosen empty monitor ($sReason for the log).
+Func _Core_ClearTargetMonitor($sReason)
+    If $g_sTargetMonitor = "" Then Return
+    _LogInfo("Chosen empty monitor " & $g_sTargetMonitor & " released: " & $sReason & ".")
+    $g_sTargetMonitor = ""
+    $g_bTargetByHotkey = False
+    $g_bBorderOverlayDirty = True
+EndFunc   ;==>_Core_ClearTargetMonitor
+
+; Focus hotkey onto an empty monitor: choose it and give the keyboard to the
+; desktop (as a click on it would), so the window that was active does not
+; look as if it still had the focus.
+Func _Core_FocusEmptyMonitor($iMonitor)
+    _Core_SetTargetMonitor($iMonitor, True)
+    Local $hForeground = _W32_GetForegroundWindow()
+    If _Core_IsDesktopWindow($hForeground) Then Return
+    Local $hDesktop = WinGetHandle("[CLASS:Progman]")
+    If @error Or Not IsHWnd($hDesktop) Then
+        _LogDebug("Focus empty monitor: desktop window not found, the active window keeps the focus.")
+        Return
+    EndIf
+    WinActivate($hDesktop)
+EndFunc   ;==>_Core_FocusEmptyMonitor
+
+; True for the desktop window (the wallpaper with the icons).
+Func _Core_IsDesktopWindow($hWnd)
+    If _Core_IsNullHandle($hWnd) Then Return False
+    Local $sClass = _W32_GetClassName($hWnd)
+    Return $sClass = "Progman" Or $sClass = "WorkerW"
+EndFunc   ;==>_Core_IsDesktopWindow
+
+; -----------------------------------------------------------------------------
+; The foreground changed: a managed window that becomes active releases the
+; chosen empty monitor; a click on the desktop of an empty monitor chooses
+; it (the desktop becomes the foreground window; the mouse is on the monitor
+; that was clicked).
+; -----------------------------------------------------------------------------
+Func _Core_TargetOnForeground()
+    Local $hForeground = _W32_GetForegroundWindow()
+    If _Core_IsNullHandle($hForeground) Then Return
+    If _Model_Has($hForeground) Then
+        _Core_ClearTargetMonitor("a window was activated")
+        Return
+    EndIf
+    If Not _Core_IsDesktopWindow($hForeground) Or Not _Core_TargetEnabled() Then Return
+    ; The focus hotkey has just activated the desktop itself.
+    If $g_bTargetByHotkey And TimerDiff($g_hTargetTimer) < $CORE_TARGET_HOTKEY_GRACE_MS Then Return
+    Local $aCursor = _W32_GetCursorPos()
+    If Not IsArray($aCursor) Then Return
+    Local $iMonitor = _WorkArea_IndexOfPoint($aCursor[0], $aCursor[1])
+    If $iMonitor < 0 Then Return
+    ; The desktop also becomes active when the Start menu is closed without
+    ; starting anything: a monitor with windows does not release the choice.
+    If _Core_MonitorTileCount($iMonitor) > 0 Then Return
+    _Core_SetTargetMonitor($iMonitor, False)
+EndFunc   ;==>_Core_TargetOnForeground
 
 ; -----------------------------------------------------------------------------
 ; Toggles a window between tiled and floating (manual / temporary).
@@ -1978,6 +2142,14 @@ EndFunc   ;==>_Core_UpdateFocusBorder
 Func _Core_UpdateBorderOverlay()
     $g_bBorderOverlayDirty = False
     _Core_UpdatePreselMarker()
+    ; The chosen empty monitor (issue #28) is marked instead of the active
+    ; window (same frame window). Activating a managed window releases it.
+    Local $iTargetMonitor = _Core_TargetMonitorIndex()
+    If $iTargetMonitor >= 0 Then
+        _Border_ShowArea(_WorkArea_Get($iTargetMonitor), _Layout_Max($g_iBorderWidth, $CORE_TARGET_MIN_FRAME), _
+                ($g_iActiveBorderRgb >= 0 ? $g_iActiveBorderRgb : $CORE_DROP_RGB))
+        Return
+    EndIf
     If $g_bPaused Or $g_iBorderWidth <= 0 Or $g_iActiveBorderRgb < 0 Or _Core_IsNullHandle($g_hBorderWnd) _
             Or Not _Model_Has($g_hBorderWnd) Or Not _Filter_IsPresent($g_hBorderWnd) Or _Core_IsMaximizedOrFullscreen($g_hBorderWnd) Then
         _Border_Hide()
@@ -2074,6 +2246,7 @@ Func _Core_DumpState()
     Next
     If $g_bPaused Then _LogInfo("  tiling is paused")
     If $g_sPreselKey <> "" Then _LogInfo("  preselection: " & $g_sPreselSide & " of " & $g_sPreselKey)
+    If $g_sTargetMonitor <> "" Then _LogInfo("  chosen empty monitor: " & $g_sTargetMonitor & ($g_bTargetByHotkey ? " (hotkey)" : " (click)"))
     Local $hWnd
     For $i = 0 To _Order_Count() - 1
         $hWnd = _Order_Get($i)

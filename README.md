@@ -328,6 +328,18 @@ not special.
   open at startup stay on their monitor. To keep the application's choice,
   switch this off in the settings window (*General* tab) or set
   `NewWindowMonitor=application`.
+- **New window on an empty monitor:** choose the empty monitor first, then
+  start the program (e.g. from the Start menu). Either move the focus there
+  with the focus hotkeys (`Ctrl+Alt+arrow keys`), or click the desktop of
+  that monitor. The monitor gets a frame in the active border colour, and the
+  next new window opens there and fills it; the other monitors are not
+  rearranged. The choice ends when a window is activated or a window is
+  moved there. A preselection
+  in the `manual` layout still wins. This only works while new windows follow
+  the active window (not with `NewWindowMonitor=application`). With two empty
+  monitors, a second click on the desktop of the other one is not noticed
+  (the desktop is already active); use the focus hotkeys to switch between
+  them.
 - **Mouse:** drag a window to another monitor. Released over a tile there, the
   two windows swap places (and monitors); released anywhere else on that
   monitor, or over a tile with `Ctrl` held (`DropAddModifier`), the window is
@@ -338,7 +350,8 @@ not special.
   the side it comes from (coming from the right it is placed on the right
   side), and the windows already there move as little as possible; on an
   empty monitor it gets the whole monitor. The focus hotkeys work the same
-  way, but skip empty monitors.
+  way and also stop at an empty monitor (see above; with
+  `NewWindowMonitor=application` they skip it).
   There is no separate "move to next monitor" hotkey.
 - Moving a window with the Windows shortcut `Win+Shift+Left/Right` works too:
   it is tiled on the new monitor from then on.

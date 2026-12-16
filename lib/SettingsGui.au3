@@ -273,7 +273,8 @@ Func _Settings_CreateGeneralTab()
     ; Monitor of new windows (issue #8)
     $g_idSetNewWindowFocused = GUICtrlCreateCheckbox("Open new windows on the monitor of the active window", _
             __Settings_Px($iR), __Settings_Px(190), __Settings_Px($iW), __Settings_Px(20))
-    GUICtrlSetTip($g_idSetNewWindowFocused, "Windows that open while TilingWM runs go to the monitor of the last active tiled window. " & _
+    GUICtrlSetTip($g_idSetNewWindowFocused, "Windows that open while TilingWM runs go to the monitor of the last active tiled window, " & _
+            "or to an empty monitor chosen with the focus hotkeys or a click on its desktop. " & _
             "Off = where the application opens them.")
 
     ; Start with Windows (issue #11)

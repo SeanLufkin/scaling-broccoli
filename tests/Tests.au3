@@ -367,6 +367,12 @@ Func _Test_Colors()
     _Assert($aFrame[4] = 24 And $aFrame[5] = 16, "border: corner diameters follow the window radius (got " & $aFrame[4] & "/" & $aFrame[5] & ")")
     $aFrame = _Border_CalcFrame($aWindow, 4, 0)
     _Assert($aFrame[4] = 0 And $aFrame[5] = 0, "border: square corners without radius")
+    ; Frame inside the work area 0,0 1920x1040 of an empty monitor (issue #28).
+    Local $aArea[4] = [0, 0, 1920, 1040]
+    $aFrame = _Border_CalcAreaFrame($aArea, 6)
+    _Assert($aFrame[0] = 0 And $aFrame[1] = 0 And $aFrame[2] = 1920 And $aFrame[3] = 1040 And $aFrame[4] = 0 And $aFrame[5] = 0, _
+            "border: area frame lies inside the area, square (got " & $aFrame[0] & "," & $aFrame[1] & " " & $aFrame[2] & "x" & $aFrame[3] & _
+            " r" & $aFrame[4] & "/" & $aFrame[5] & ")")
 EndFunc   ;==>_Test_Colors
 
 Func _Test_Neighbors()
