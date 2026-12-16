@@ -85,6 +85,7 @@ Global $g_hTargetTimer = 0        ; when it was chosen
 ; follows must not be taken for a click (the mouse may be anywhere).
 Global Const $CORE_TARGET_HOTKEY_GRACE_MS = 1000
 Global Const $CORE_TARGET_MIN_FRAME = 4 ; frame width if the active window frame is off
+Global $g_bTargetMouseDown = False ; primary mouse button state at the last tick
 
 ; Window currently dragged by the user (or 0). A record's "Dragging" flag only
 ; counts while it matches this handle; see _Core_IsBeingDragged().
@@ -1820,6 +1821,28 @@ Func _Core_FocusEmptyMonitor($iMonitor)
     EndIf
     WinActivate($hDesktop)
 EndFunc   ;==>_Core_FocusEmptyMonitor
+
+; -----------------------------------------------------------------------------
+; Called from the main loop. A click on the desktop while the desktop is
+; already the active window changes nothing in the foreground, so no event
+; tells of it (e.g. changing one's mind from one empty monitor to another).
+; Such a click is noticed here: only the mouse button is read on every tick;
+; the rest only when it was just pressed while the desktop is active.
+; -----------------------------------------------------------------------------
+Func _Core_TargetTick()
+    Local $bDown = _W32_IsPrimaryMouseButtonDown()
+    If $bDown = $g_bTargetMouseDown Then Return
+    $g_bTargetMouseDown = $bDown
+    If Not $bDown Or Not _Core_TargetEnabled() Then Return
+    If Not _Core_IsDesktopWindow(_W32_GetForegroundWindow()) Then Return ; the foreground event handles that
+    Local $aCursor = _W32_GetCursorPos()
+    If Not IsArray($aCursor) Then Return
+    ; Only a click on the desktop itself, not e.g. on a taskbar.
+    If Not _Core_IsDesktopWindow(_W32_RootWindowFromPoint($aCursor[0], $aCursor[1])) Then Return
+    Local $iMonitor = _WorkArea_IndexOfPoint($aCursor[0], $aCursor[1])
+    If $iMonitor < 0 Or _Core_MonitorTileCount($iMonitor) > 0 Then Return
+    _Core_SetTargetMonitor($iMonitor, False)
+EndFunc   ;==>_Core_TargetTick
 
 ; True for the desktop window (the wallpaper with the icons).
 Func _Core_IsDesktopWindow($hWnd)

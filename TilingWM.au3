@@ -23,7 +23,7 @@ Opt("GUIOnEventMode", 1)   ; settings window runs in event mode (non-modal)
 
 ; Declared before the includes, as the settings window shows the version.
 Global Const $APP_NAME = "TilingWM"
-Global Const $APP_VERSION = "0.27.0"
+Global Const $APP_VERSION = "0.27.1"
 
 #include <Misc.au3>
 #include "lib\Log.au3"
@@ -100,6 +100,7 @@ Func _Main()
         _Core_ProcessEvents()
         If _Core_IsLayoutDue() Then _Core_Relayout()
         _Core_UpdateDropPreview() ; follows the mouse while a tiled window is dragged
+        _Core_TargetTick() ; a click on the desktop of an empty monitor (issue #28)
         _Osd_Tick() ; fades out and hides the on-screen hint
         _Settings_Tick() ; finishes recording a hotkey in the settings window
         Sleep(10) ; idle; also pumps the messages that deliver hook events

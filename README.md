@@ -336,10 +336,9 @@ not special.
   rearranged. The choice ends when a window is activated or a window is
   moved there. A preselection
   in the `manual` layout still wins. This only works while new windows follow
-  the active window (not with `NewWindowMonitor=application`). With two empty
-  monitors, a second click on the desktop of the other one is not noticed
-  (the desktop is already active); use the focus hotkeys to switch between
-  them.
+  the active window (not with `NewWindowMonitor=application`). With several
+  empty monitors, click the desktop of another one (or use the focus hotkeys)
+  to change your mind.
 - **Mouse:** drag a window to another monitor. Released over a tile there, the
   two windows swap places (and monitors); released anywhere else on that
   monitor, or over a tile with `Ctrl` held (`DropAddModifier`), the window is

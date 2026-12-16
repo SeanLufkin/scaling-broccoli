@@ -373,6 +373,23 @@ Func _W32_GetCursorPos()
     Return $aPos
 EndFunc   ;==>_W32_GetCursorPos
 
+; -----------------------------------------------------------------------------
+; Top-level window at a point in physical screen coordinates (the window
+; under the mouse), or 0. WindowFromPoint takes the POINT by value: it is
+; passed as one 64-bit value with x in the low and y in the high half.
+; -----------------------------------------------------------------------------
+Func _W32_RootWindowFromPoint($iX, $iY)
+    Local $tPoint = DllStructCreate($W32_tagPOINT)
+    DllStructSetData($tPoint, "X", $iX)
+    DllStructSetData($tPoint, "Y", $iY)
+    Local $tValue = DllStructCreate("int64 Value", DllStructGetPtr($tPoint))
+    Local $aRet = DllCall("user32.dll", "hwnd", "WindowFromPoint", "int64", DllStructGetData($tValue, "Value"))
+    If @error Or $aRet[0] = 0 Then Return 0
+    Local $aRoot = DllCall("user32.dll", "hwnd", "GetAncestor", "hwnd", $aRet[0], "uint", 2) ; GA_ROOT
+    If @error Or $aRoot[0] = 0 Then Return $aRet[0]
+    Return $aRoot[0]
+EndFunc   ;==>_W32_RootWindowFromPoint
+
 ; Opacity of a layered window: 0..255, or -1 if the window is not layered or
 ; uses no alpha value. (Some apps "hide" windows by making them transparent.)
 Func _W32_GetLayeredAlpha($hWnd)
